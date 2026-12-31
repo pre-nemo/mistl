@@ -1,0 +1,104 @@
+{
+  "asOf": "2026-12-29",
+  "models": [
+    {
+      "id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "params": 134515008,
+      "likes": 499,
+      "downloads": 1118328,
+      "architecture": "llama",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-09-22T20:43:15.000Z"
+    },
+    {
+      "id": "Qwen/Qwen3-4B-Instruct-2507",
+      "params": 4022468096,
+      "likes": 1134,
+      "downloads": 4254933,
+      "architecture": "qwen3",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-09-17T06:56:53.000Z"
+    },
+    {
+      "id": "microsoft/Phi-4-mini-instruct",
+      "params": 3836021760,
+      "likes": 897,
+      "downloads": 316614,
+      "architecture": "phi3",
+      "license": "mit",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-12-10T20:24:40.000Z"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+      "params": 1777088000,
+      "likes": 1646,
+      "downloads": 513676,
+      "architecture": "qwen2",
+      "license": "mit",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-02-24T03:32:35.000Z"
+    },
+    {
+      "id": "Qwen/Qwen2.5-Coder-3B-Instruct",
+      "params": 3085938688,
+      "likes": 165,
+      "downloads": 296134,
+      "architecture": "qwen2",
+      "license": "other",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-01-12T02:04:23.000Z"
+    },
+    {
+      "id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "params": 1711376384,
+      "likes": 782,
+      "downloads": 222444,
+      "architecture": "llama",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-04-21T20:51:14.000Z"
+    },
+    {
+      "id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "params": 494032768,
+      "likes": 826,
+      "downloads": 3556066,
+      "architecture": "qwen2",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2024-09-25T12:32:56.000Z"
+    },
+    {
+      "id": "allenai/OLMo-2-0425-1B-Instruct",
+      "params": 1484916736,
+      "likes": 58,
+      "downloads": 245155,
+      "architecture": "olmo2",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2025-04-30T22:32:46.000Z"
+    },
+    {
+      "id": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+      "params": 1100048384,
+      "likes": 1960,
+      "downloads": 743491,
+      "architecture": "llama",
+      "license": "apache-2.0",
+      "format": "",
+      "unsupported": "",
+      "updated": "2024-03-17T05:07:08.000Z"
+    }
+  ]
+}
