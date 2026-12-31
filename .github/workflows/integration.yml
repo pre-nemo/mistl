@@ -1,0 +1,41 @@
+name: Integration
+
+on:
+  pull_request:
+    branches: [main-development, main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main-development, main]
+
+permissions:
+  contents: read
+
+jobs:
+  promotion:
+    name: Promotion source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the development branch for releases
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          (github.head_ref != 'main-development' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::Open your pull request against main-development first."
+          exit 1
+      - run: echo "Branch route accepted"
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: python3 -m compileall -q server notebook
