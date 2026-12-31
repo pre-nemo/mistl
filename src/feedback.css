@@ -1,0 +1,185 @@
+/* 4px from a title to its explanation, 12px to the next action, 24px
+   between tasks. Use a single compact line for time-sensitive status. */
+.activity,
+.signal-bars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.activity {
+  font-size: 13px;
+  font-weight: 440;
+  gap: 12px;
+  line-height: 20px;
+  color: var(--label);
+  animation: feedback-in 160ms var(--out) 140ms backwards;
+}
+.signal-bars {
+  gap: 3px;
+  height: 20px;
+  color: var(--blue);
+}
+.signal-bars i {
+  display: block;
+  background: currentColor;
+  border-radius: 3px;
+  width: 3px;
+  height: 14px;
+  transform: skewX(-16deg) scaleY(0.55);
+  animation: signal 1s ease-in-out infinite;
+}
+.signal-bars i:nth-child(2) {
+  transform: skewX(-16deg);
+  animation-delay: 100ms;
+}
+.signal-bars i:nth-child(3) {
+  animation-delay: 200ms;
+}
+@keyframes signal {
+  0%,
+  60%,
+  100% {
+    opacity: 0.6;
+    transform: skewX(-16deg) scaleY(0.45);
+  }
+  30% {
+    opacity: 1;
+    transform: skewX(-16deg) scaleY(1);
+  }
+}
+@keyframes feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+button .activity {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  animation: none;
+  gap: 8px;
+}
+button .signal-bars {
+  color: inherit;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  animation: feedback-in 170ms var(--out);
+}
+.notice > [role] {
+  font-size: 13px;
+  line-height: 20px;
+  min-width: 0;
+  color: var(--color-destructive);
+}
+.notice[data-gentle="true"] > [role] {
+  color: var(--text);
+}
+.notice strong {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 530;
+  display: block;
+  text-wrap: pretty;
+}
+.notice p {
+  margin-top: 4px;
+  color: var(--label);
+  text-wrap: pretty;
+  max-width: 48ch;
+}
+.notice button[data-variant][data-size="sm"] {
+  height: 36px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.notice button[data-variant="outline"] {
+  color: var(--color-foreground);
+}
+.composer > .notice {
+  margin: 0 0 12px;
+  padding: 0 0 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.conversation .notice {
+  justify-content: flex-start;
+  align-items: flex-start;
+  flex-direction: column;
+}
+.launch-view .notice,
+.gpu-field .notice {
+  margin-top: 12px;
+}
+.run-actions > .notice,
+.compute-content .notice,
+.mon-confirm .notice {
+  padding-block: 4px;
+}
+.mon-confirm .notice {
+  margin-bottom: 12px;
+}
+.notice + .fold {
+  margin-top: 4px;
+}
+.storage-notice {
+  max-width: min(100%, var(--measure));
+  padding: 12px 16px;
+  flex: none;
+  margin-inline: auto;
+}
+.pref-content > .notice {
+  margin-block: 16px 24px;
+}
+.page-wait {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+}
+.conversation-wait {
+  display: grid;
+  place-items: center;
+  flex: 1;
+}
+.empty-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 20px;
+}
+.empty-result strong {
+  color: var(--text);
+  display: block;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.empty-result button[data-variant] {
+  font-size: 13px;
+  min-height: 36px;
+}
+@media (max-width: 480px) {
+  .notice:has(button[data-size="sm"]) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .storage-notice {
+    margin-inline: 12px;
+  }
+}
+html[data-keyboard] :is(.activity, .notice) {
+  animation: none;
+}

@@ -1,0 +1,219 @@
+.mascot-home {
+  position: relative;
+  width: clamp(132px, 18dvh, 164px);
+  margin: 0 auto clamp(10px, 1.5dvh, 16px);
+}
+.mascot {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 32%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+.mascot:active {
+  cursor: grabbing;
+}
+.mascot::before,
+.mascot::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+}
+.mascot::before {
+  inset: -20%;
+  background: radial-gradient(ellipse, #527aad19, transparent 68%);
+}
+.mascot::after {
+  bottom: 0;
+  left: 26%;
+  width: 48%;
+  height: 8%;
+  background: radial-gradient(ellipse, #0009, transparent 70%);
+}
+.mascot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+@keyframes miso-float {
+  to {
+    transform: translateY(-2%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce]) .mascot canvas {
+    animation: miso-float 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  }
+  html:not([data-reduce]) .mascot:is(:active, [data-paused="true"]) canvas {
+    animation-play-state: paused;
+  }
+}
+.mascot-home .mascot-edit[data-variant] {
+  position: absolute;
+  bottom: 3%;
+  right: -20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--secondary);
+  transition:
+    opacity 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease,
+    transform 150ms var(--out);
+}
+.mascot-settings .mascot-edit[data-variant] {
+  color: var(--blue-bright);
+  border-radius: 10px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mascot-home:not(:hover, :focus-within) .mascot-edit[data-state="closed"] {
+    opacity: 0;
+  }
+  .mascot-home .mascot-edit[data-variant]:hover {
+    color: var(--text);
+    background-color: #ffffff0f;
+  }
+}
+.mascot-editor[data-slot] {
+  gap: 24px;
+  overscroll-behavior: contain;
+}
+.mascot-editor [data-slot="dialog-title"] {
+  padding: 0;
+}
+.mascot-preview {
+  text-align: center;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--quiet);
+}
+.mascot-preview p::first-letter {
+  text-transform: uppercase;
+}
+html[data-reduce] .mascot-preview p span {
+  display: none;
+}
+html[data-reduce] .mascot {
+  touch-action: manipulation;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-preview p span {
+    display: none;
+  }
+  .mascot {
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+}
+.mascot-preview .mascot {
+  width: clamp(112px, 20dvh, 164px);
+  margin: -8px auto 12px;
+}
+.mascot-options {
+  display: grid;
+  gap: 12px;
+}
+.mascot-colors {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-bottom: 4px;
+}
+.mascot-colors button {
+  height: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.mascot-colors span {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    inset 0 1px #fff6,
+    0 2px 4px #0003;
+  transition:
+    transform 160ms var(--out),
+    box-shadow 160ms ease;
+}
+.mascot-colors [aria-pressed="true"] span {
+  box-shadow:
+    inset 0 1px #fff6,
+    0 0 0 3px var(--panel),
+    0 0 0 4.5px var(--text);
+}
+.mascot-colors svg {
+  width: 16px;
+  stroke-width: 2.5;
+  color: var(--color-primary-foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mascot-colors button:hover span {
+    transform: scale(1.07);
+  }
+}
+.mascot-colors button:active span {
+  transform: scale(0.95);
+}
+.mascot-choice {
+  display: flex;
+  background: var(--well);
+  padding: 4px;
+  border-radius: 14px;
+}
+.mascot-choice button[data-variant] {
+  flex: 1;
+  height: 38px;
+  border-radius: 10px;
+  padding-inline: 4px;
+  color: var(--label);
+}
+.mascot-footer {
+  display: flex;
+  gap: 12px;
+}
+.mascot-footer button[data-variant][data-size] {
+  height: 44px;
+}
+.mascot-footer button:last-child {
+  flex: 1;
+}
+@media (max-width: 720px) {
+  .mascot-home {
+    width: clamp(112px, 16dvh, 132px);
+  }
+  .mascot-home .mascot-edit[data-variant] {
+    right: -26px;
+  }
+}
+@media (max-width: 380px), (max-height: 640px) {
+  .mascot-editor[data-slot] {
+    gap: 16px;
+    padding: 20px 16px;
+  }
+  .mascot-choice button[data-variant] {
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 600px) {
+  .mascot-home {
+    width: 100px;
+    margin-bottom: 8px;
+  }
+  .mascot-home .mascot-edit[data-variant] {
+    right: -24px;
+    bottom: 0;
+  }
+}
