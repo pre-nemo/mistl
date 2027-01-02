@@ -154,6 +154,76 @@ kbd {
 .history-row[data-active="true"] .history-link svg {
   color: var(--color-primary);
 }
+.row-run-status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--subtle);
+}
+.row-run-status svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+.row-run-status[data-kind="running"] svg {
+  color: var(--secondary);
+  animation: run-spin 900ms linear infinite;
+}
+.row-run-status[data-kind="queued"] svg {
+  color: var(--subtle);
+}
+.row-run-status[data-kind="awaiting_approval"] svg,
+.row-run-status[data-kind="paused"] svg {
+  color: var(--blue-bright);
+}
+.row-run-status[data-kind="completed"] svg {
+  color: var(--success);
+}
+.row-run-status[data-kind="failed"] svg,
+.row-run-status[data-kind="interrupted"] svg {
+  color: var(--warning);
+}
+.bg-approval-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--edge);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--label);
+}
+.bg-approval-bar svg {
+  width: 16px;
+  height: 16px;
+  color: var(--blue-bright);
+  flex-shrink: 0;
+}
+.bg-approval-bar > span {
+  flex: 1;
+  min-width: 0;
+}
+.bg-approval-bar button[data-slot] {
+  min-height: 32px;
+  color: var(--blue-bright);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+@keyframes run-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-run-status[data-kind="running"] svg {
+    animation: none;
+  }
+}
 .history-more[data-variant] {
   transition:
     opacity 120ms ease,
@@ -165,17 +235,83 @@ kbd {
   border-radius: 8px;
   margin-right: 4px;
 }
-.editing {
-  gap: 4px;
-  color: var(--body);
-  padding-left: 4px;
-  font-size: 13px;
+[data-slot="dialog-overlay"]:has(+ .chat-action-dialog) {
+  z-index: 54;
 }
-.editing input[data-slot] {
-  height: 34px;
-  padding: 4px 8px;
-  font-size: 13px;
-  border-radius: 8px;
+[data-slot="dialog-content"].chat-action-dialog {
+  --inset: clamp(20px, 5vw, 28px);
+  z-index: 55;
+  width: min(440px, calc(100vw - 32px));
+  padding: var(--inset);
+  gap: 20px;
+  box-shadow: var(--edge), 0 24px 80px #0008;
+}
+.chat-action-dialog [data-slot="dialog-title"] {
+  padding: 0 48px 0 0;
+  line-height: 28px;
+}
+.chat-action-dialog [data-slot="dialog-close"] {
+  top: calc(var(--inset) - 8px);
+  right: calc(var(--inset) - 8px);
+  width: 44px;
+  height: 44px;
+  background: transparent;
+}
+.chat-action-dialog textarea[data-slot] {
+  min-height: 48px;
+  max-height: 36dvh;
+  padding: 11px 16px;
+  line-height: 24px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+}
+@supports not (field-sizing: content) {
+  .chat-action-dialog textarea[data-slot] {
+    height: 96px;
+  }
+}
+.chat-action-dialog p {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--secondary);
+}
+.chat-action-dialog strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 480;
+  color: var(--text);
+  line-height: 24px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.chat-action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 28px;
+  gap: 12px;
+}
+.chat-action-buttons button[data-variant] {
+  min-width: 92px;
+  min-height: 44px;
+}
+.chat-action-buttons button[data-variant="destructive"] {
+  box-shadow: var(--edge);
+  color: #ffbabc;
+  background: linear-gradient(in srgb-linear, #632931, #4c1d25);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-action-dialog [data-slot="dialog-close"]:hover {
+    background: var(--hover);
+  }
+  .chat-action-buttons button[data-variant="destructive"]:hover {
+    box-shadow: var(--edge), inset 0 0 0 32px #ffacab14;
+  }
+}
+@media (max-width: 480px) {
+  .chat-action-buttons button[data-variant] {
+    flex: 1;
+  }
 }
 .sidebar-inner .account[data-size] {
   height: 48px;

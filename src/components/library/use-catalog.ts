@@ -4,8 +4,8 @@ import { api, emptyFilters, matches, sizes, snapshot, type Model, type Sort } fr
 
 type Page = { models: Model[]; cursor: string }
 const blank: Page = { models: [], cursor: "" }
-export function useCatalog() {
-  const [query, setQuery] = useState("")
+export function useCatalog(initialQuery = "") {
+  const [query, setQuery] = useState(initialQuery)
   const [sort, setSort] = useState<Sort>("Picks")
   const [related, setRelated] = useState<{ alternatives: string; exclude: string }>()
   const [bookmarks, setBookmarks] = useState<Model[]>(() => load("bookmarks", []))

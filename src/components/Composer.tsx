@@ -5,6 +5,9 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Globe,
+  Plus,
+  FolderSearch,
   Mic,
   Paperclip,
   SlidersHorizontal,
@@ -35,6 +38,15 @@ const SpeechAPI = (window as Window & { webkitSpeechRecognition?: new () => Spee
   .webkitSpeechRecognition
 const choices = Object.keys(styles) as Settings["style"][]
 type Props = {
+  permissions?: React.ReactNode
+  selectedFile?: boolean
+  tools?: {
+    webMode: "off" | "ask" | "allow"
+    change: (mode: "off" | "ask" | "allow") => void
+    force: string
+    choose: (mode: string) => void
+  }
+  placeholder?: string
   contextControl: React.ReactNode
   text: string
   update: (next: string) => void
@@ -50,6 +62,10 @@ type Props = {
 }
 
 export function Composer({
+  permissions,
+  selectedFile,
+  tools,
+  placeholder,
   contextControl,
   text,
   update,
@@ -78,6 +94,7 @@ export function Composer({
   )
   async function read(f?: File) {
     if (!f) return
+    if (selectedFile) return setError("Remove the workspace file before attaching another.")
     try {
       if (f.size > 128 * 1024) return setError("Choose a file up to 128 KB.")
       if (!f.size) return setError("That file is empty.")
@@ -138,6 +155,28 @@ export function Composer({
         void read(e.dataTransfer.files[0])
       }}
     >
+      {tools?.force && !file && !selectedFile && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="turn-choice"
+          onClick={() => tools.choose("")}
+          aria-label="Remove tool choice"
+        >
+          {tools.force === "web" ? (
+            <>
+              <Globe /> Web search
+            </>
+          ) : tools.force === "workspace" ? (
+            <>
+              <FolderSearch /> Workspace
+            </>
+          ) : (
+            "Answer without tools"
+          )}
+          <X />
+        </Button>
+      )}
       {file && (
         <div className="file">
           <FileText />
@@ -159,11 +198,12 @@ export function Composer({
       )}
       <Textarea
         ref={input}
+        readOnly={busy && selectedFile}
         aria-label="Message"
         rows={1}
         value={text}
         onChange={(e) => update(e.target.value)}
-        placeholder="Ask anything"
+        placeholder={placeholder || "Ask anything"}
         onKeyDown={(e) => {
           if (
             e.key === "Enter" &&
@@ -187,15 +227,55 @@ export function Composer({
             e.target.value = ""
           }}
         />
-        <IconButton label="Attach text or code" onClick={() => upload.current?.click()}>
-          <Paperclip />
-        </IconButton>
+        {tools && !selectedFile ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label="Attachments and tools" disabled={busy}>
+                <Plus />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" sideOffset={8} className="turn-tools">
+              <DropdownMenuItem onSelect={() => upload.current?.click()}>
+                <Paperclip /> Attach text or code
+              </DropdownMenuItem>
+              {permissions && !file && (
+                <DropdownMenuItem onSelect={() => tools.choose("workspace")}>
+                  <FolderSearch /> Use workspace
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                disabled={!!file || tools.webMode === "off"}
+                onSelect={() => tools.choose("web")}
+              >
+                <Globe /> Search the web
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <div className="turn-label">
+                Web access{permissions ? " in workspace" : " in this chat"}
+              </div>
+              {(["off", "ask", "allow"] as const).map((mode) => (
+                <DropdownMenuItem key={mode} onSelect={() => tools.change(mode)}>
+                  {{ off: "Off", ask: "Ask first", allow: "Allow automatically" }[mode]}
+                  {mode === tools.webMode && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <IconButton
+            label="Attach text or code"
+            disabled={selectedFile}
+            onClick={() => upload.current?.click()}
+          >
+            <Paperclip />
+          </IconButton>
+        )}
         <span className="rule" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="style-button">
               <SlidersHorizontal />
-              {settings.style}
+              <span>{settings.style}</span>
               <ChevronDown className="caret size-3.5" />
             </Button>
           </DropdownMenuTrigger>
@@ -218,6 +298,36 @@ export function Composer({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {permissions}
+        {!permissions && tools && !selectedFile && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="web-mode-button"
+                aria-label="Web access"
+                title={`Web access: ${{ off: "Off", ask: "Ask first", allow: "Allow" }[tools.webMode]}`}
+              >
+                <Globe />
+                <span>
+                  {{ off: "Web off", ask: "Web: Ask", allow: "Web: Allow" }[tools.webMode]}
+                </span>
+                <ChevronDown className="caret size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" sideOffset={8} className="turn-tools">
+              {(["off", "ask", "allow"] as const).map((mode) => (
+                <DropdownMenuItem key={mode} onSelect={() => tools.change(mode)}>
+                  <span>
+                    {{ off: "Off", ask: "Ask first", allow: "Allow automatically" }[mode]}
+                  </span>
+                  {mode === tools.webMode && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <div className="grow" />
         {contextControl}
         {SpeechAPI && (

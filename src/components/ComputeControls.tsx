@@ -390,13 +390,14 @@ export function HighRam({ colab }: { colab: ColabController }) {
 }
 
 export function RuntimeLogs({ status }: { status: ColabStatus }) {
-  if (!status.logs.length && !status.download?.file && !status.detail) return null
+  const logs = Array.isArray(status.logs) ? status.logs : []
+  if (!logs.length && !status.download?.file && !status.detail) return null
   return (
     <Disclosure title="Runtime logs">
       <pre className="runtime-logs" tabIndex={0}>
         {[
           status.download?.file || status.detail,
-          ...status.logs
+          ...logs
             .slice()
             .reverse()
             .map((l) => l.line),

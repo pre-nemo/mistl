@@ -64,6 +64,10 @@ const fallback: Record<Context, Copy> = {
 // Translate common provider messages at the UI boundary. Raw runtime diagnostics
 // stay in the logs, never in a heading or a button.
 function describe(message: string, context: Context): Copy {
+  if (/^The model (couldn’t finish reviewing|repeated the search)/.test(message))
+    return ["The model couldn’t summarize the sources", "Open a source below or try another model."]
+  if (/^(Web access needs permission|Web search is unavailable|Couldn’t read this public page|No readable web sources found)/.test(message))
+    return [message, message.startsWith("Web access") ? "Check web access in the tools menu." : "Try another link or a more specific search."]
   if (message.startsWith("Set up Google sign-in in .env.local"))
     return ["Google sign-in needs setup", "Follow the Google Colab steps in the README, then restart Mistl."]
   if (/confirm (?:gpu )?release|still use compute units/i.test(message))
@@ -138,8 +142,17 @@ function describe(message: string, context: Context): Copy {
     return ["This GGUF isn’t compatible", "Try a different version of the model."]
   if (/could not load this gguf|failed to load model from file/i.test(message))
     return ["This file didn’t load", "Choose another GGUF version or check the runtime logs."]
-  if (/could not check hugging face files|model files changed/i.test(message))
-    return ["Model check interrupted", "Reopen the model and check the files again."]
+  if (/model files changed/i.test(message))
+    return ["The model files changed", "Reopen the model to check the latest files."]
+  if (/file check paused/i.test(message))
+    return ["File check paused", "No GPU requested. Retry within 2 minutes to resume."]
+  if (/hugging face file check timed out/i.test(message))
+    return ["Hugging Face took too long", "No GPU requested. Try again when your connection is stable."]
+  if (/could not check hugging face files/i.test(message))
+    return [
+      "Couldn’t verify the model files",
+      context === "launch" ? "No GPU requested. Check your connection and try again." : "Try again in a moment.",
+    ]
   if (/gguf file is unavailable/i.test(message))
     return ["File unavailable", "Paste the model link and select another file."]
   if (/hugging face is busy|too many requests/i.test(message))

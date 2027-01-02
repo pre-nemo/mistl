@@ -72,12 +72,22 @@
   --header: 4.5rem;
   --gutter: clamp(1rem, 4vw, 3rem);
 }
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
 body {
   margin: 0;
   background: var(--color-background);
   color: var(--color-foreground);
   letter-spacing: -0.013em;
   -webkit-font-smoothing: antialiased;
+}
+body[data-scroll-locked] {
+  margin-right: 0 !important;
+  padding-right: 0 !important;
+  overflow: hidden !important;
 }
 * {
   border-color: var(--line);
@@ -94,7 +104,7 @@ svg.lucide {
 }
 .app {
   height: 100dvh;
-  overflow: hidden;
+  overflow: clip;
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
   grid-template-rows: var(--header) minmax(0, 1fr);
@@ -266,6 +276,7 @@ h1 {
   align-items: center;
 }
 .toolbar {
+  container-type: inline-size;
   margin-top: 16px;
   gap: 4px;
 }
@@ -292,6 +303,100 @@ h1 {
 .toolbar .style-button svg:first-child {
   width: 16px;
   height: 16px;
+}
+.turn-tools {
+  min-width: 244px;
+  padding: 6px;
+  border-radius: 14px;
+}
+.turn-tools [data-slot="dropdown-menu-item"] {
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.turn-label {
+  padding: 8px 10px 4px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.composer .turn-choice {
+  margin: 4px 8px 8px;
+  background: var(--color-accent);
+  color: var(--blue-bright);
+  gap: 8px;
+}
+.toolbar .agent-trigger,
+.toolbar .web-mode-button {
+  color: var(--body);
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 450;
+  border-radius: 10px;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--out);
+}
+.toolbar .web-mode-button svg:first-child {
+  width: 15px;
+  height: 15px;
+  color: var(--secondary);
+}
+.toolbar .web-mode-button:active,
+.toolbar .agent-trigger:active {
+  transform: scale(0.97);
+}
+.toolbar .agent-trigger[aria-expanded="true"],
+.toolbar .web-mode-button[aria-expanded="true"] {
+  color: var(--blue-bright);
+  background-color: var(--color-accent);
+}
+@container (max-width: 480px) {
+  .toolbar .web-mode-button {
+    display: none;
+  }
+}
+@container (max-width: 448px) {
+  .toolbar .agent-trigger,
+  .toolbar .style-button {
+    padding-inline: 8px;
+    height: 44px;
+  }
+  .toolbar .agent-trigger {
+    width: 44px;
+  }
+  .toolbar .agent-trigger .caret,
+  .agent-trigger span,
+  .toolbar:has(.agent-trigger) .rule {
+    display: none;
+  }
+  .toolbar .agent-trigger svg {
+    width: 19px;
+    height: 19px;
+  }
+}
+@container (max-width: 364px) {
+  .toolbar:has(.context-button):has(.agent-trigger) .style-button span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .toolbar:has(.context-button):has(.agent-trigger) .style-button svg:first-child {
+    display: block;
+  }
+  .toolbar:has(.context-button):has(.agent-trigger) .style-button {
+    width: 44px;
+    padding: 0;
+    gap: 2px;
+  }
+}
+@container (max-width: 316px) {
+  .toolbar:has(.agent-trigger):not(:has(.context-button)) .style-button {
+    gap: 4px;
+    padding: 0 4px;
+  }
+  .toolbar:has(.agent-trigger):not(:has(.context-button)) .style-button svg:first-child {
+    display: none;
+  }
 }
 .toolbar .send,
 .toolbar .send:disabled {
@@ -424,6 +529,24 @@ h1 {
   }
 }
 @media (max-width: 460px) {
+  .toolbar:has(.agent-trigger) {
+    gap: 0;
+  }
+  .toolbar:has(.agent-trigger) :is(.context-button,.icon) {
+    width: 44px;
+    height: 44px;
+  }
+  .toolbar:has(.agent-trigger) .send {
+    width: 38px;
+    height: 38px;
+    margin-inline: 3px;
+    position: relative;
+  }
+  .toolbar:has(.agent-trigger) .send::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+  }
   .starters {
     max-width: 290px;
     display: grid;

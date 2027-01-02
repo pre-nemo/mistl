@@ -100,7 +100,48 @@ article + article {
   text-align: left;
   font-size: max(14px, calc(var(--chat-font) * 0.9375));
   font-weight: 450;
+  font-variant-numeric: tabular-nums;
   color: var(--secondary);
+}
+.reasoning-label {
+  font-variant-numeric: tabular-nums;
+}
+.reasoning-duration {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 460;
+  font-variant-numeric: tabular-nums;
+  color: var(--subtle);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 150ms ease, opacity 180ms ease;
+  animation: reasoning-duration-enter 180ms var(--out) both;
+}
+@keyframes reasoning-duration-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .reasoning button[data-slot]:hover .reasoning-duration {
+    color: var(--secondary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-duration {
+    animation: none;
+    transition: none;
+  }
+}
+html[data-reduce] .reasoning-duration,
+html[data-reduce] .agent-duration {
+  animation: none;
+  transition: none;
 }
 .reasoning .caret {
   width: 14px;

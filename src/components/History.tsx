@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import {
+  AlertCircle,
   Check,
   CornerDownLeft,
   Ellipsis,
+  Loader2,
   MessageCircle,
   PenLine,
   Pin,
   PinOff,
   Search,
+  ShieldAlert,
   Trash2,
-  X,
 } from "lucide-react"
+import { Dialog as Modal } from "radix-ui"
 import type { Thread } from "@/lib/chat"
+import type { ConversationRunIndicator } from "@/lib/background-runs"
 import { restoreReply } from "@/lib/reasoning.mjs"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
+import { Textarea } from "./ui/textarea"
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog"
 import {
   DropdownMenu,
@@ -37,67 +42,132 @@ function dayLabel(time: number) {
 export type Library = {
   threads: Thread[]
   current: string
+  indicators?: Map<string, ConversationRunIndicator>
   select: (t: Thread) => void
   change: (id: string, patch: Partial<Thread>) => void
   remove: (id: string) => void
 }
 
-function HistoryRow({ thread: t, library }: { thread: Thread; library: Library }) {
-  const [action, setAction] = useState<"rename" | "delete" | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const { current, select, remove, change } = library
-  useEffect(() => {
-    if (action === "rename") input.current?.select()
-  }, [action])
-  if (action === "rename")
-    return (
-      <form
-        className="history-row editing"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const value = input.current!.value.trim()
-          if (value) change(t.id, { title: value })
-          setAction(null)
+export function RunStatusGlyph({ indicator }: { indicator?: ConversationRunIndicator }) {
+  if (!indicator) return null
+  return (
+    <span
+      className="row-run-status"
+      data-kind={indicator.kind}
+      title={indicator.label}
+      aria-label={indicator.label}
+    >
+      {indicator.kind === "running" || indicator.kind === "queued" ? (
+        <Loader2 aria-hidden />
+      ) : indicator.kind === "awaiting_approval" || indicator.kind === "paused" ? (
+        <ShieldAlert aria-hidden />
+      ) : indicator.kind === "completed" ? (
+        <Check aria-hidden />
+      ) : (
+        <AlertCircle aria-hidden />
+      )}
+    </span>
+  )
+}
+
+type ChatAction = "rename" | "delete"
+
+function ChatDialog({
+  action,
+  initialTitle,
+  onConfirm,
+  close,
+  restore,
+}: {
+  action: ChatAction
+  initialTitle: string
+  onConfirm: (value: string) => void
+  close: () => void
+  restore: () => void
+}) {
+  const rename = action === "rename"
+  const [value, setValue] = useState(initialTitle)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const valid = !!value.trim() && value.trim() !== initialTitle
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        className="chat-action-dialog"
+        {...(rename ? { "aria-describedby": undefined } : {})}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          if (rename) {
+            input.current?.focus()
+            input.current?.select()
+          } else cancel.current?.focus()
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          restore()
         }}
       >
-        <Input
-          aria-label="Chat title"
-          maxLength={100}
-          defaultValue={title(t)}
-          ref={input}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation()
-              setAction(null)
-            }
+        <DialogTitle>{rename ? "Rename chat" : "Delete chat?"}</DialogTitle>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!rename || valid) onConfirm(value.trim())
           }}
-        />
-        <Button variant="ghost" size="icon-sm" aria-label="Save title">
-          <Check />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Cancel"
-          onClick={() => setAction(null)}
         >
-          <X />
-        </Button>
-      </form>
-    )
-  if (action === "delete")
-    return (
-      <div className="history-row editing">
-        <span className="truncate grow">{title(t)}</span>
-        <Button variant="destructive" size="sm" onClick={() => remove(t.id)}>
-          Delete
-        </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Cancel" onClick={() => setAction(null)}>
-          <X />
-        </Button>
-      </div>
-    )
+          {rename ? (
+            <Textarea
+              ref={input}
+              rows={1}
+              aria-label="Chat title"
+              placeholder="Chat title"
+              enterKeyHint="done"
+              autoComplete="off"
+              maxLength={100}
+              value={value}
+              onChange={(event) => setValue(event.target.value.replace(/[\r\n]+/g, " "))}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }}
+            />
+          ) : (
+            <Modal.Description>
+              <strong>
+                <bdi>{initialTitle}</bdi>
+              </strong>
+              This chat will be permanently deleted.
+            </Modal.Description>
+          )}
+          <div className="chat-action-buttons">
+            <Button ref={cancel} type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant={rename ? "default" : "destructive"}
+              disabled={rename && !valid}
+            >
+              {rename ? "Save" : "Delete"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function HistoryRow({ thread: t, library }: { thread: Thread; library: Library }) {
+  const [action, setAction] = useState<ChatAction | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const returnTo = useRef<HTMLElement | null>(null)
+  const { current, select, remove, change } = library
+  function open(action: ChatAction) {
+    returnTo.current = trigger.current
+    setAction(action)
+  }
+  const indicator = current === t.id ? undefined : library.indicators?.get(t.id)
   return (
     <div className="history-row" data-active={current === t.id}>
       <Button
@@ -110,6 +180,7 @@ function HistoryRow({ thread: t, library }: { thread: Thread; library: Library }
       >
         {t.pinned ? <Pin /> : <MessageCircle />}
         <span className="truncate">{title(t)}</span>
+        <RunStatusGlyph indicator={indicator} />
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -117,6 +188,7 @@ function HistoryRow({ thread: t, library }: { thread: Thread; library: Library }
             size="icon-sm"
             variant="ghost"
             aria-label={"Options for " + title(t)}
+            ref={trigger}
             className="history-more"
           >
             <Ellipsis />
@@ -126,34 +198,58 @@ function HistoryRow({ thread: t, library }: { thread: Thread; library: Library }
           align="end"
           sideOffset={4}
           onCloseAutoFocus={(e) => {
-            if (input.current) {
-              e.preventDefault()
-              input.current.select()
-            }
+            if (action) e.preventDefault()
           }}
         >
           <DropdownMenuItem onSelect={() => change(t.id, { pinned: !t.pinned })}>
             {t.pinned ? <PinOff /> : <Pin />}
             {t.pinned ? "Unpin" : "Pin chat"}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setAction("rename")}>
+          <DropdownMenuItem onSelect={() => open("rename")}>
             <PenLine />
             Rename
           </DropdownMenuItem>
-          <DropdownMenuItem className="danger" onSelect={() => setAction("delete")}>
+          <DropdownMenuItem className="danger" onSelect={() => open("delete")}>
             <Trash2 />
             Delete chat
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {action && (
+        <ChatDialog
+          action={action}
+          initialTitle={title(t)}
+          close={() => setAction(null)}
+          restore={() => returnTo.current?.focus({ preventScroll: true })}
+          onConfirm={(value) => {
+            setAction(null)
+            if (action === "rename") return change(t.id, { title: value })
+            // Deleting unmounts the menu trigger. Keep focus in the same sidebar.
+            const row = trigger.current?.closest(".history-row")
+            returnTo.current =
+              row?.nextElementSibling?.querySelector<HTMLElement>(".history-link") ??
+              row?.previousElementSibling?.querySelector<HTMLElement>(".history-link") ??
+              row?.closest(".sidebar-inner")?.querySelector<HTMLElement>(".new-chat") ??
+              null
+            remove(t.id)
+          }}
+        />
+      )}
     </div>
   )
 }
 
-export function HistoryList({ library }: { library: Library }) {
+export function HistoryList({
+  library,
+  children,
+}: {
+  library: Library
+  children?: React.ReactNode
+}) {
   const groups = ["Pinned", "Today", "Yesterday", "Last 7 days", "Earlier"]
   return (
     <div className="history-list" aria-label="Chat history">
+      {children}
       {!library.threads.length && (
         <>
           <h3>Recent chats</h3>
@@ -161,7 +257,9 @@ export function HistoryList({ library }: { library: Library }) {
         </>
       )}
       {groups.map((group) => {
-        const rows = library.threads.filter((t) => (t.pinned ? "Pinned" : dayLabel(t.updated)) === group)
+        const rows = library.threads.filter(
+          (t) => (t.pinned ? "Pinned" : dayLabel(t.updated)) === group,
+        )
         return (
           rows.length > 0 && (
             <section key={group}>
@@ -179,17 +277,20 @@ export function HistoryList({ library }: { library: Library }) {
 
 export function SearchChats({
   threads,
+  projects = [],
   select,
   close,
 }: {
   threads: Thread[]
   select: Library["select"]
+  projects?: { id: string; name: string }[]
   close: () => void
 }) {
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
   const word = query.trim().toLowerCase()
   const matches = threads.flatMap((t) => {
+    const project = projects.find((p) => p.id === t.projectId)
     let text = ""
     for (const message of t.messages) {
       const value = restoreReply(message).content
@@ -198,13 +299,21 @@ export function SearchChats({
         break
       }
     }
-    if (!text && !title(t).toLowerCase().includes(word)) return []
+    if (
+      !text &&
+      !title(t).toLowerCase().includes(word) &&
+      !project?.name.toLowerCase().includes(word)
+    )
+      return []
     const start = Math.max(0, text.toLowerCase().indexOf(word) - 24)
     return [
       {
         t,
         detail:
-          word && text && text !== title(t) ? (start ? "…" : "") + text.slice(start, start + 120) : "",
+          project?.name ||
+          (word && text && text !== title(t)
+            ? (start ? "…" : "") + text.slice(start, start + 120)
+            : ""),
       },
     ]
   })
@@ -240,7 +349,8 @@ export function SearchChats({
               if (e.key === "Enter" && current) select(current.t)
               if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                 e.preventDefault()
-                const next = (active + (e.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length
+                const next =
+                  (active + (e.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length
                 setActive(next)
                 document.getElementById("hit-" + next)?.scrollIntoView({ block: "nearest" })
               }
@@ -269,7 +379,10 @@ export function SearchChats({
                 <CornerDownLeft />
               ) : (
                 <small>
-                  {new Date(t.updated).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  {new Date(t.updated).toLocaleDateString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                  })}
                 </small>
               )}
             </Button>

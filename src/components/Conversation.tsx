@@ -1,117 +1,44 @@
 import { Issue, Notice } from "./Feedback"
 import { Button } from "./ui/button"
-import { memo, useId, useLayoutEffect, useState, useRef } from "react"
-import Markdown from "react-markdown"
-import gfm from "remark-gfm"
-import { ArrowDown, Check, ChevronDown, Copy, FileText, RefreshCw } from "lucide-react"
+import { memo, useLayoutEffect, useState, useRef } from "react"
+import { Reasoning, ReplyStatus } from "./Reasoning"
+import { ArrowDown, Check, Copy, FileText, RefreshCw } from "lucide-react"
 import type { Message } from "@/lib/chat"
+import type { AgentChange, AgentCitation, WorkspaceAgent } from "@/lib/workspace-agent"
 import { IconButton } from "./Controls"
+import { InspectFile, CitationsList, LiveAgentRun, SavedAgentSummary } from "./agent/AgentRun"
+import { RichMarkdown } from "./RichMarkdown"
 import logo from "/mistl.svg?inline"
-
-const markdownPlugins = [gfm]
-const markdownComponents = {
-  img: () => null,
-  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
-    <a
-      target="_blank"
-      rel="noopener noreferrer"
-      href={/^https?:\/\//i.test(href || "") ? href : undefined}
-    >
-      {children}
-    </a>
-  ),
-}
-function ReplyStatus({ label }: { label: string }) {
-  const [previous, setPrevious] = useState(label)
-  return (
-    <span className="reply-status" role="status" aria-atomic="true">
-      {previous !== label && (
-        <span aria-hidden="true" onAnimationEnd={() => setPrevious(label)}>
-          {previous}
-        </span>
-      )}
-      <span key={label}>{label}</span>
-    </span>
-  )
-}
-
-const Reasoning = memo(function Reasoning({ text, activity }: { text: string; activity?: string }) {
-  const region = useId()
-  const [open, setOpen] = useState(false)
-  const [closing, setClosing] = useState(false)
-  const panel = useRef<HTMLDivElement>(null)
-  const following = useRef(true)
-  useLayoutEffect(() => {
-    if (open) panel.current?.closest(".reasoning")?.scrollIntoView({ block: "nearest" })
-  }, [open])
-  useLayoutEffect(() => {
-    const el = panel.current
-    if (el && activity && following.current) el.scrollTop = el.scrollHeight
-  }, [open, text, activity])
-
-  return (
-    <div className="reasoning">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        aria-controls={open ? region : undefined}
-        aria-label={open ? "Hide reasoning" : "Show reasoning"}
-        onClick={() => {
-          following.current = true
-          setClosing(
-            open &&
-              !document.documentElement.hasAttribute("data-reduce") &&
-              !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          )
-          setOpen(!open)
-        }}
-      >
-        {activity ? <ReplyStatus label={activity} /> : "Reasoning"}
-        <ChevronDown className="caret" aria-hidden />
-      </Button>
-      <div
-        className="reasoning-reveal"
-        data-open={open}
-        inert={!open}
-        onTransitionEnd={(event) => {
-          if (event.propertyName === "grid-template-rows") {
-            setClosing(false)
-            if (open) event.currentTarget.parentElement?.scrollIntoView({ block: "nearest" })
-          }
-        }}
-      >
-        {(open || closing) && (
-          <div className="reasoning-body">
-            <div
-              id={region}
-              ref={panel}
-              tabIndex={0}
-              role="region"
-              aria-label="Model reasoning"
-              aria-live="off"
-              onScroll={({ currentTarget: el }) => {
-                following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-              }}
-            >
-              {text}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-})
 
 const Bubble = memo(function Bubble({
   message,
   pending,
+  viewEdit,
+  onReviewAgent,
+  onOpenAgentFile,
+  onUndoAgentTask,
+  agentLiveChanges,
+  onOpenDiagnostics,
+  onRetryAgent,
+  onContinueRemaining,
+  onChooseModel,
+  onContinueInChat,
   activity,
   retry,
   context,
 }: {
   message: Message
   pending: boolean
+  viewEdit?: () => void
+  onReviewAgent?: () => void
+  onOpenAgentFile?: (path: string) => void
+  onUndoAgentTask?: (taskId: string) => void
+  agentLiveChanges?: AgentChange[]
+  onOpenDiagnostics?: () => void
+  onRetryAgent?: () => void
+  onContinueRemaining?: (verifiedPaths: string[]) => void
+  onChooseModel?: () => void
+  onContinueInChat?: () => void
   activity?: string
   retry?: () => void
   context?: () => void
@@ -136,7 +63,7 @@ const Bubble = memo(function Bubble({
       {!user && (
         <div className="author">
           <img src={logo} alt="Mistl" />
-          <span className="truncate">{message.model}</span>
+          <span className="truncate">{message.calculation ? "Calculator" : message.model}</span>
         </div>
       )}
       {message.file && (
@@ -152,16 +79,59 @@ const Bubble = memo(function Bubble({
           {reasoning ? (
             <Reasoning
               text={reasoning}
+              thinkingMs={message.thinkingMs}
+              thinkingStartedAt={message.thinkingStartedAt}
               activity={pending ? activity || (waiting ? "Waiting for a reply…" : "") : undefined}
             />
           ) : waiting ? (
-            <ReplyStatus label="Waiting for a reply…" />
+            <ReplyStatus label={activity || "Waiting for a reply…"} />
           ) : null}
-          {message.content && (
-            <Markdown remarkPlugins={markdownPlugins} components={markdownComponents}>
-              {message.content}
-            </Markdown>
+          {message.agentRun && (
+            <SavedAgentSummary
+              run={message.agentRun}
+              liveChanges={agentLiveChanges}
+              canReview={!!onReviewAgent}
+              canInspectDiagnostics={!!onOpenDiagnostics}
+              onReview={onReviewAgent}
+              onOpenFile={onOpenAgentFile}
+              onUndoTask={onUndoAgentTask}
+              onOpenDiagnostics={onOpenDiagnostics}
+              onRetry={onRetryAgent}
+              onContinueRemaining={onContinueRemaining}
+              onAdjustLimits={context}
+              onChooseModel={onChooseModel}
+              onContinueInChat={onContinueInChat}
+            />
           )}
+          {message.edit ? (
+            <div className="edit-receipt">
+              {message.content && <p>{message.content}</p>}
+              <div>
+                <Check aria-label="Saved" />
+                <bdi>{message.edit.path}</bdi>
+                <span aria-label={message.edit.added + " lines added"}>+{message.edit.added}</span>
+                <span aria-label={message.edit.removed + " lines removed"}>
+                  −{message.edit.removed}
+                </span>
+                {viewEdit && (
+                  <Button size="sm" variant="ghost" onClick={viewEdit}>
+                    View diff
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            message.content && <RichMarkdown content={message.content} streaming={pending} sources={message.citations || message.agentRun?.citations} />
+          )}
+          {(() => {
+            const unifiedCitations: AgentCitation[] | undefined =
+              message.citations?.length
+                ? message.citations
+                : message.agentRun?.citations?.length
+                  ? message.agentRun.citations
+                  : undefined
+            return unifiedCitations ? <CitationsList citations={unifiedCitations} /> : null
+          })()}
           {message.error === "Stopped" ? (
             <Notice
               status
@@ -222,14 +192,30 @@ const Bubble = memo(function Bubble({
 export default function Conversation({
   messages,
   busy,
+  generating = busy,
+  receipts,
+  openEdit,
+  inspect,
+  agent,
   activity,
   retry,
+  retryAgent,
+  chooseModel,
+  continueInChat,
   context,
 }: {
   messages: Message[]
   busy: boolean
+  generating?: boolean
+  receipts: { receipt: string }[]
+  openEdit: (receipt: string) => void
+  inspect?: (path: string) => void
+  agent?: WorkspaceAgent
   activity: string
   retry: () => void
+  retryAgent?: (goal: string) => void
+  chooseModel?: () => void
+  continueInChat?: () => void
   context?: () => void
 }) {
   const scroll = useRef<HTMLDivElement>(null)
@@ -241,16 +227,29 @@ export default function Conversation({
     following.current = true
     setAway(false)
   }
+  // File selection and the on-screen keyboard can resize the viewport without
+  // changing the transcript. Follow only while the user is already at the end.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => {
+      if (following.current && scroll.current) bottom()
+    })
+    observer.observe(scroll.current!)
+    return () => observer.disconnect()
+  }, [])
+  const liveAgentVisible = !!agent?.task && (agent.active || agent.paused)
+  // Never force-scroll users away from content they scrolled up to read!
+  // Only follow when following.current is already true, or immediately on a new user message.
   useLayoutEffect(() => {
     if (
       following.current ||
       messages.at(-1)?.role === "user" ||
-      (busy && !messages.at(-1)?.content && !messages.at(-1)?.reasoning)
+      (generating && !messages.at(-1)?.content && !messages.at(-1)?.reasoning)
     )
       bottom()
-  }, [messages, busy])
+  }, [messages, generating, liveAgentVisible, agent?.task?.events.length, agent?.task?.state])
+  const hasSessionChanges = (agent?.task?.allChanges?.length ?? agent?.task?.changes?.length ?? 0) > 0
   return (
-    <>
+    <InspectFile.Provider value={inspect}>
       <div
         className="conversation"
         ref={scroll}
@@ -260,16 +259,103 @@ export default function Conversation({
         }}
       >
         <div className="column" role="log" aria-label="Conversation" aria-busy={busy}>
-          {messages.map((m, i) => (
-            <Bubble
-              key={i}
-              message={m}
-              pending={busy && i === messages.length - 1}
-              activity={busy && i === messages.length - 1 ? activity : undefined}
-              retry={!busy && i === messages.length - 1 ? retry : undefined}
-              context={!busy && i === messages.length - 1 ? context : undefined}
-            />
-          ))}
+          {messages.map((m, i) => {
+            if (liveAgentVisible && agent?.task?.id && m.agentRun?.taskId === agent.task.id) {
+              return null
+            }
+            const isLast = i === messages.length - 1
+            const runTaskId = m.agentRun?.taskId || null
+            const isSameSessionTask =
+              !!m.agentRun && !!agent?.task?.id && agent.task.id === runTaskId
+            const liveChangesForRun =
+              m.agentRun && agent ? agent.getRecordedChangesForTask(runTaskId) : []
+            const hasRunChanges =
+              !!m.agentRun &&
+              !!agent &&
+              (agent.hasChangesForTask(runTaskId) || hasSessionChanges || liveChangesForRun.length > 0)
+            const hasActiveRunChanges =
+              !!m.agentRun &&
+              (liveChangesForRun.length > 0
+                ? liveChangesForRun.some((c) => c.status !== "reverted")
+                : (agent?.task?.allChanges ?? agent?.task?.changes ?? []).some(
+                    (c) =>
+                      c.status !== "reverted" &&
+                      (!runTaskId || !c.taskId || c.taskId === runTaskId),
+                  ))
+            return (
+              <Bubble
+                key={i}
+                message={m}
+                agentLiveChanges={hasRunChanges ? liveChangesForRun : undefined}
+                viewEdit={
+                  !busy && m.edit && receipts.some((item) => item.receipt === m.edit?.receipt)
+                    ? () => openEdit(m.edit!.receipt)
+                    : undefined
+                }
+                onReviewAgent={
+                  !busy && m.agentRun && hasRunChanges && agent
+                    ? () => agent.openChangeForPath(null, runTaskId)
+                    : undefined
+                }
+                onOpenAgentFile={
+                  !busy && m.agentRun && hasRunChanges && agent
+                    ? (path) => agent.openChangeForPath(path, runTaskId)
+                    : undefined
+                }
+                onUndoAgentTask={
+                  !busy && m.agentRun && hasActiveRunChanges && agent
+                    ? (taskId) => void agent.undo({ taskId }).catch(() => {})
+                    : undefined
+                }
+                onOpenDiagnostics={
+                  isSameSessionTask && agent ? () => agent.setDiagnosticsOpen(true) : undefined
+                }
+                onRetryAgent={
+                  !busy && isLast && m.agentRun?.goal && retryAgent
+                    ? () => retryAgent(m.agentRun!.goal!)
+                    : undefined
+                }
+                onContinueRemaining={
+                  !busy && isLast && m.agentRun?.goal && retryAgent
+                    ? (verifiedPaths) => {
+                        const list = verifiedPaths.join(", ")
+                        retryAgent(
+                          `Continue the remaining unfinished work for: ${m.agentRun!.goal!}. Already saved and verified on disk (do not recreate or redo unless needed): ${list}.`,
+                        )
+                      }
+                    : undefined
+                }
+                onChooseModel={!busy && isLast ? chooseModel : undefined}
+                onContinueInChat={!busy && isLast ? continueInChat : undefined}
+                pending={generating && isLast}
+                activity={generating && isLast ? activity : undefined}
+                retry={!busy && !m.workspaceAction && !m.agentRun && isLast ? retry : undefined}
+                context={!busy && isLast ? context : undefined}
+              />
+            )
+          })}
+          {liveAgentVisible && agent?.task && (
+            <article data-slot="bubble" className="assistant">
+              <div className="author">
+                <img src={logo} alt="Mistl" />
+                <span className="truncate">{agent.task.model || "Agent"}</span>
+              </div>
+              <div className="markdown">
+                <LiveAgentRun
+                  task={agent.task}
+                  liveReasoning={agent.liveReasoning}
+                  liveAnswer={agent.liveAnswer}
+                  liveTerminal={agent.liveTerminal}
+                  onDecide={(proposalId, decision, query) => agent.decide(proposalId, decision, query)}
+                  onResume={(opts) => void agent.resume(opts)}
+                  onStop={() => void agent.stop()}
+                  onOpenReview={() => agent.openChangeForPath(null)}
+                  onOpenFile={(path) => agent.openChangeForPath(path)}
+                  onOpenDiagnostics={() => agent.setDiagnosticsOpen(true)}
+                />
+              </div>
+            </article>
+          )}
         </div>
       </div>
       {away && (
@@ -279,6 +365,6 @@ export default function Conversation({
           </IconButton>
         </div>
       )}
-    </>
+    </InspectFile.Provider>
   )
 }

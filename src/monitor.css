@@ -834,6 +834,13 @@ body:has(.runtime-monitor[data-docked="true"][data-state="open"]) .app {
 .runtime-monitor[data-state="closed"] {
   animation: drawer-out 170ms ease-in;
 }
+/* Radix retains the exiting portal for the animation. A new workspace
+   sheet and its overlay own the pointer and stacking order immediately. */
+.runtime-monitor[data-state="closed"],
+.runtime-shade[data-state="closed"] {
+  z-index: 49;
+  pointer-events: none;
+}
 @keyframes drawer-in {
   from {
     transform: translateX(100%);

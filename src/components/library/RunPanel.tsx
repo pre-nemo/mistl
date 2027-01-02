@@ -314,8 +314,9 @@ export function RunPanel({
         return
       }
       setLaunchError((e as Error).message)
-      // The final check can discover a problem past the initial GGUF prefix.
-      if (format === "gguf" && !m.gated) inspection.retry()
+      // Refresh estimates only when the deep check found a different memory requirement.
+      if (format === "gguf" && !m.gated && /not enough GPU memory/i.test((e as Error).message))
+        inspection.retry()
     } finally {
       setCheckingLaunch(null)
     }
@@ -435,7 +436,7 @@ export function RunPanel({
       {checkingLaunch ? (
         <div className="run-actions">
           <Activity label="Checking model files" />
-          <p className="hint">Before requesting your GPU</p>
+          <p className="hint">No GPU requested yet</p>
           <Button variant="outline" onClick={() => checkingLaunch.abort()}>
             Cancel
           </Button>
@@ -705,7 +706,7 @@ export function RunPanel({
                           ? "Couldn’t verify the files online. Local loading may still work."
                           : local && checked?.warning && format === "gguf"
                             ? "Chat support is checked on load."
-                            : result?.message || checked?.warning
+                            : result?.message || (launchError ? undefined : checked?.warning)
                       }
                       gpu={activeGpu?.label}
                     />

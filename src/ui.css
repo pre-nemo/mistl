@@ -298,6 +298,20 @@ label :is(input, textarea) {
     font-size: 16px;
   }
 }
+@media (pointer: coarse) {
+  :is(button, a)[data-variant]:not(
+      .agent-inline-icon,
+      .toolbar button[data-variant],
+      .toolbar a[data-variant],
+      .workspace-header button[data-variant],
+      .workspace-header a[data-variant],
+      .project-bar button[data-variant],
+      .project-bar a[data-variant],
+      .history-more
+    ) {
+    min-height: 44px;
+  }
+}
 html[data-keyboard]
   :is(
     [data-slot="dialog-content"],

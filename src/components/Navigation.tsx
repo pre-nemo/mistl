@@ -25,6 +25,7 @@ import type { LocalRunner } from "./library/use-runtime"
 
 export type View = "connect" | "settings" | "search" | "library" | null
 type Props = {
+  workspaceRef?: React.Ref<HTMLDivElement>
   open: (page: View) => void
   fresh: (temporary: boolean) => void
   temporary: boolean
@@ -39,6 +40,7 @@ type Props = {
 }
 
 export function Navigation({
+  workspaceRef,
   open,
   fresh,
   temporary,
@@ -57,11 +59,14 @@ export function Navigation({
     : localRunner.running && localRunner.runtime.phase !== "ready"
   const failed =
     isColabPill &&
-    (colab.status.phase === "failed" || colab.status.phase === "disconnected" || !!colab.statusError)
+    (colab.status.phase === "failed" ||
+      colab.status.phase === "disconnected" ||
+      !!colab.statusError)
   const pillLabel = isColabPill ? "Colab " + (colab.status.accelerator || "GPU") : "Local"
-  const download = isColabPill && colab.status.phase === "downloading" ? colab.status.download : null
+  const download =
+    isColabPill && colab.status.phase === "downloading" ? colab.status.download : null
   return (
-    <header>
+    <header className={workspaceRef ? "workspace-header" : undefined}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" disabled={busy} className="model">
@@ -99,9 +104,16 @@ export function Navigation({
             <Settings2 />
             Chat settings
           </DropdownMenuItem>
+          {workspaceRef && (
+            <DropdownMenuItem onSelect={() => fresh(!temporary)}>
+              <MessageCircleDashed />
+              {temporary ? "Leave temporary chat" : "Temporary chat"}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <div className="grow" />
+      {workspaceRef && <div className="workspace-actions" ref={workspaceRef} />}
       {!notebookModel &&
         (provider ? (
           <Button
@@ -128,28 +140,36 @@ export function Navigation({
             ) : null}
           </Button>
         ) : (
-          <Button disabled={busy} variant="ghost" className="connect" onClick={() => open("connect")}>
+          <Button
+            disabled={busy}
+            variant="ghost"
+            className="connect"
+            onClick={() => open("connect")}
+            aria-label={connection ? "Local" : "Connect GPU"}
+          >
             {connection ? (
               <>
                 <RuntimeSignal />
-                Local
+                <span>Local</span>
               </>
             ) : (
               <>
                 <Cpu />
-                Connect GPU
+                <span>Connect GPU</span>
               </>
             )}
           </Button>
         ))}
-      <IconButton
-        label={temporary ? "Leave temporary chat" : "Temporary chat"}
-        side="bottom"
-        aria-pressed={temporary}
-        onClick={() => fresh(!temporary)}
-      >
-        <MessageCircleDashed />
-      </IconButton>
+      {!workspaceRef && (
+        <IconButton
+          label={temporary ? "Leave temporary chat" : "Temporary chat"}
+          side="bottom"
+          aria-pressed={temporary}
+          onClick={() => fresh(!temporary)}
+        >
+          <MessageCircleDashed />
+        </IconButton>
+      )}
     </header>
   )
 }

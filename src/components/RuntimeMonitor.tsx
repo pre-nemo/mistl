@@ -375,7 +375,7 @@ export function RuntimeMonitor({
                 {error && <Issue message={error} context="session" />}
                 <p>{cloud ? "End Colab runtime and stop GPU billing?" : "Stop the local model?"}</p>
                 <div>
-                  <Button variant="ghost" disabled={pending} onClick={() => setConfirm(false)}>
+                  <Button variant="ghost" onClick={() => setConfirm(false)}>
                     Cancel
                   </Button>
                   <Button

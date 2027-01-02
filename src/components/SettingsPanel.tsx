@@ -113,6 +113,170 @@ type Props = {
   connect: () => void
   busy: boolean
 }
+type SearchCfg = {
+  provider: "builtin" | "searxng" | "brave" | "tavily"
+  searxngUrl: string
+  hasBraveKey: boolean
+  hasTavilyKey: boolean
+}
+
+const SEARCH_PROVIDER_LABELS: Record<SearchCfg["provider"], string> = {
+  builtin: "Built-in",
+  searxng: "SearXNG",
+  brave: "Brave",
+  tavily: "Tavily",
+}
+
+function WebSearchSettings() {
+  const [cfg, setCfg] = useState<SearchCfg | null>(null)
+  const [urlDraft, setUrlDraft] = useState("")
+  const [keyDraft, setKeyDraft] = useState("")
+  const [status, setStatus] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/workspace-agent/search-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "get" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return
+        setCfg(data)
+        setUrlDraft(data.searxngUrl || "")
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function save(patch: Record<string, unknown>) {
+    setSaving(true)
+    setStatus("")
+    try {
+      const res = await fetch("/api/workspace-agent/search-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data) throw Error(data?.message || "Could not save search settings.")
+      setCfg(data)
+      setUrlDraft(data.searxngUrl || "")
+      setKeyDraft("")
+      setStatus("Saved")
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "Could not save search settings.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!cfg) return null
+  const labelToKey = Object.fromEntries(
+    Object.entries(SEARCH_PROVIDER_LABELS).map(([k, v]) => [v, k]),
+  ) as Record<string, SearchCfg["provider"]>
+
+  return (
+    <section>
+      <h3>Web search</h3>
+      <Row
+        title="Provider"
+        hint={
+          cfg.provider === "builtin"
+            ? "Uses public zero-key sources"
+            : cfg.provider === "searxng"
+              ? "Self-hosted SearXNG JSON API"
+              : cfg.provider === "brave"
+                ? cfg.hasBraveKey
+                  ? "API key saved locally"
+                  : "Enter your Brave Search API key"
+                : cfg.hasTavilyKey
+                  ? "API key saved locally"
+                  : "Enter your Tavily API key"
+        }
+      >
+        <Choice
+          label="Web search provider"
+          options={Object.values(SEARCH_PROVIDER_LABELS)}
+          value={SEARCH_PROVIDER_LABELS[cfg.provider]}
+          change={(label) => void save({ provider: labelToKey[label] })}
+        />
+      </Row>
+      {cfg.provider === "searxng" && (
+        <Row title="SearXNG URL" hint="Local or remote instance">
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label="SearXNG URL"
+              placeholder="http://localhost:8888"
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={() => void save({ provider: "searxng", searxngUrl: urlDraft.trim() })}
+            >
+              Save
+            </Button>
+          </div>
+        </Row>
+      )}
+      {cfg.provider === "brave" && (
+        <Row title="Brave API key" hint={cfg.hasBraveKey ? "Saved on disk (hidden)" : "Stored locally only"}>
+          <div className="flex items-center gap-2">
+            <Input
+              type="password"
+              aria-label="Brave API key"
+              placeholder={cfg.hasBraveKey ? "Replace saved key" : "BSA…"}
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving || !keyDraft.trim()}
+              onClick={() => void save({ provider: "brave", braveApiKey: keyDraft.trim() })}
+            >
+              Save
+            </Button>
+          </div>
+        </Row>
+      )}
+      {cfg.provider === "tavily" && (
+        <Row title="Tavily API key" hint={cfg.hasTavilyKey ? "Saved on disk (hidden)" : "Stored locally only"}>
+          <div className="flex items-center gap-2">
+            <Input
+              type="password"
+              aria-label="Tavily API key"
+              placeholder={cfg.hasTavilyKey ? "Replace saved key" : "tvly-…"}
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving || !keyDraft.trim()}
+              onClick={() => void save({ provider: "tavily", tavilyApiKey: keyDraft.trim() })}
+            >
+              Save
+            </Button>
+          </div>
+        </Row>
+      )}
+      {status && (
+        <small role="status" className="block px-1 pt-1 text-[var(--secondary)]">
+          {status}
+        </small>
+      )}
+    </section>
+  )
+}
+
 export function SettingsPage({
   contextLabel,
   replyOverride,
@@ -383,6 +547,7 @@ export function SettingsPage({
                   />
                 </Row>
               </section>
+              <WebSearchSettings />
               <section>
                 <h3>Custom instructions</h3>
                 <Textarea

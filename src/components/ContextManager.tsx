@@ -1,12 +1,12 @@
 import { useRef, useState } from "react"
-import { ChevronDown, RotateCcw } from "lucide-react"
+import { ArrowLeft, ArrowRight, ChevronDown, RotateCcw } from "lucide-react"
 import { Button } from "./ui/button"
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog"
 import { Input } from "./ui/input"
 import { Slider } from "./ui/slider"
-import { Disclosure } from "./ComputeControls"
 import { Activity } from "./Feedback"
 import { notebookModel } from "@/lib/chat"
+import { usageLabel, type TurnUsage } from "@/lib/token-usage"
 import {
   contextCeiling,
   formatTokens as fmt,
@@ -20,16 +20,24 @@ export function ContextButton({
   used,
   size,
   exact,
+  phase,
   open,
 }: {
   used: number
   size: number
   exact: boolean
+  phase: string
   open: () => void
 }) {
   const fraction = size ? used / size : 0
-  const label = size ? Math.min(100, Math.floor(fraction * 100)) + "%" : "Context"
-  const title = (exact ? "" : "About ") + fmt(used) + (size ? " of " + fmt(size) : "") + " tokens"
+  const label = usageLabel(used, size, exact)
+  const title =
+    phase +
+    ", " +
+    (exact ? "" : "about ") +
+    fmt(used) +
+    (size ? " of " + fmt(size) : "") +
+    " tokens"
   return (
     <Button
       variant="ghost"
@@ -57,12 +65,17 @@ export function ContextButton({
   )
 }
 
+import type { AgentBudgetSnapshot } from "@/lib/workspace-agent"
+
 type Props = {
   model: string
   info?: ContextInfo
   hint?: number
   preview?: Preview
   currentUsage?: ReturnType<typeof useUsage>
+  turn?: TurnUsage
+  agentBudget?: AgentBudgetSnapshot
+  startEditing?: boolean
   gated?: boolean
   resize?: (size: number, token: string) => Promise<boolean>
   close: () => void
@@ -108,12 +121,201 @@ function cacheSize(bytes: number) {
   return mib >= 1024 ? (mib / 1024).toFixed(1) + " GiB" : Math.ceil(mib) + " MiB"
 }
 
+type PromptCount = ReturnType<typeof useUsage>
+
+function CountSource({ count, turn }: { count: PromptCount; turn?: TurnUsage }) {
+  if (turn) return <small>{turn.exact ? "Measured" : "Estimated"}</small>
+  if (count.exact) return <small>Measured</small>
+  if (!count.used) return null
+  if (!count.check) return <small>{count.checking ? "Counting…" : "Estimated"}</small>
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={count.checking}
+      onClick={count.check}
+      title="Send the draft and selected history to your Colab tokenizer"
+    >
+      {count.checking ? "Counting…" : count.failed ? "Retry count" : "Count on Colab"}
+    </Button>
+  )
+}
+
+function UsageOverview({
+  turn,
+  busy,
+  count,
+  target,
+  limit,
+  budgetOnly,
+  agentBudget,
+  adjust,
+  close,
+}: {
+  turn?: TurnUsage
+  busy: boolean
+  count: PromptCount
+  target: number
+  limit: number
+  budgetOnly: boolean
+  agentBudget?: AgentBudgetSnapshot
+  adjust: () => void
+  close: () => void
+}) {
+  const [next, setNext] = useState(false)
+  const shown = next && !busy ? undefined : turn
+  const input = shown?.input ?? count.used
+  const output = shown?.output ?? 0
+  const capacity = shown?.size ?? target
+  const used = input + output
+  const exact = shown?.exact ?? (count.exact || input === 0)
+  const free = Math.max(0, capacity - used)
+  const maxReply = shown?.limit ?? limit
+  const reached = shown?.outputExact && output === maxReply
+  const windowFull = !budgetOnly && exact && !!capacity && used >= capacity
+  const constrained = capacity > 0 && capacity - input < maxReply
+  const promptFull = capacity > 0 && input >= capacity
+  const available = constrained ? Math.max(0, capacity - input) : maxReply
+  const ratio = (n: number) => "scaleX(" + (capacity ? Math.min(1, n / capacity) : 0) + ")"
+  const number = (n: number, measured: boolean) => (!measured && n ? "≈" : "") + fmt(n)
+  const phase = shown ? (busy ? "Current reply" : "Last reply") : "Next message"
+  const replyLabel = windowFull
+    ? "Context window full"
+    : reached
+      ? "Reply limit reached"
+      : shown
+        ? "Reply limit"
+        : "Reply space"
+  const replyAmount = shown
+    ? number(output, shown.outputExact) + " / " + fmt(maxReply)
+    : capacity
+      ? number(available, !constrained || exact) + " tokens"
+      : "Up to " + fmt(maxReply)
+  let hint = "Reasoning and the answer share this limit."
+  if (windowFull) hint = "Increase the window or include fewer turns."
+  else if (promptFull) hint = "This message may be too long to fit."
+  else if (constrained && !reached) {
+    hint = shown
+      ? "The window leaves " +
+        number(available, shown.inputExact) +
+        " tokens for reasoning and the answer."
+      : "The window leaves less than your " + fmt(maxReply) + "-token reply limit."
+  }
+  return (
+    <>
+      <section className="ctx-usage" aria-label="Token usage">
+        <div className="ctx-line ctx-phase">
+          <span>{phase}</span>
+          <CountSource count={count} turn={shown} />
+        </div>
+        <div className="ctx-total">
+          {capacity ? (
+            <>
+              <strong>
+                {usageLabel(used, capacity, exact)} <span>used</span>
+              </strong>
+              <span>
+                {number(used, exact)} of {fmt(capacity)} tokens
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>
+                {number(used, exact)} <span>tokens</span>
+              </strong>
+              <span>Size unknown</span>
+            </>
+          )}
+        </div>
+        {capacity > 0 && (
+          <div aria-hidden="true" className="ctx-bar" data-full={used >= capacity}>
+            <i style={{ transform: ratio(input) }} />
+            {shown && <i style={{ transform: ratio(used) }} />}
+          </div>
+        )}
+        <dl data-long={Math.max(input, output, free) >= 1000000}>
+          <div>
+            <dt>Chat input</dt>
+            <dd>{number(input, shown?.inputExact ?? count.exact)}</dd>
+          </div>
+          {shown && (
+            <div>
+              <dt>Reply</dt>
+              <dd>{number(output, shown.outputExact)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Remaining</dt>
+            <dd>{capacity ? number(free, exact) : "—"}</dd>
+          </div>
+        </dl>
+        {budgetOnly && !!capacity && (
+          <p className="ctx-note">
+            This is your planning budget. The server sets the actual limit.
+          </p>
+        )}
+      </section>
+      <section className="ctx-reply">
+        <div className="ctx-line">
+          <strong data-reached={windowFull || !!reached}>{replyLabel}</strong>
+          <span>{replyAmount}</span>
+        </div>
+        <p className="ctx-note">{hint}</p>
+      </section>
+      {agentBudget && agentBudget.cumulative.totalTokens > 0 && (
+        <section className="ctx-reply" aria-label="Last agent task token usage">
+          <div className="ctx-line">
+            <strong>Last agent run</strong>
+            <span>
+              {agentBudget.cumulative.exact ? "" : "≈"}
+              {fmt(agentBudget.cumulative.totalTokens)} tokens
+            </span>
+          </div>
+          <p className="ctx-note">
+            Cumulative total across {agentBudget.cumulative.requests} model{" "}
+            {agentBudget.cumulative.requests === 1 ? "request" : "requests"}
+            {agentBudget.cumulative.cachedTokens ? `, ${fmt(agentBudget.cumulative.cachedTokens)} cached` : ""}
+            {" "}({fmt(agentBudget.currentOccupancy)} current window; not resent in your next message).
+          </p>
+        </section>
+      )}
+      <div className="ctx-footer">
+        {turn && !busy && (
+          <Button variant="ghost" onClick={() => setNext(!next)}>
+            {next ? (
+              <>
+                <ArrowLeft /> Last reply
+              </>
+            ) : (
+              <>
+                Next message <ArrowRight />
+              </>
+            )}
+          </Button>
+        )}
+        {busy ? (
+          <Button variant="outline" onClick={close}>
+            Done
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={adjust}>
+            Adjust limits
+          </Button>
+        )}
+      </div>
+    </>
+  )
+}
+
 export function ContextManager({
   model,
   info,
   hint,
   preview,
   currentUsage,
+  turn,
+  agentBudget,
+  startEditing,
   gated,
   resize,
   close,
@@ -139,6 +341,17 @@ export function ContextManager({
   const [password, setPassword] = useState("")
   const [pending, setPending] = useState(false)
   const [failure, fail] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [editing, setEditing] = useState(
+    !!startEditing ||
+      !preview ||
+      !!(
+        currentUsage?.exact &&
+        !turn &&
+        (initial || auto) &&
+        currentUsage.used >= (initial || auto || 0)
+      ),
+  )
   const unchanged = currentUsage && Number(turns) === prefs.turns
   const revised = useUsage(unchanged ? undefined : preview, Number(turns))
   const count = unchanged ? currentUsage : revised
@@ -156,6 +369,17 @@ export function ContextManager({
   const canFit = !!maximum && suggested > target && suggested > count.used && !external
   const needToken = gated && reload
   const oldRuntime = managed && !info
+  function changeView(edit: boolean) {
+    if (!edit) {
+      setSize(String(initial || ""))
+      setReply(String(prefs.reply || ""))
+      setTurns(String(prefs.turns || ""))
+      setPassword("")
+      fail(false)
+    }
+    setEditing(edit)
+    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
+  }
   // Equal travel per doubling makes 4K as easy to select as 128K.
   const scaleMax = maximum || Math.max(131072, Math.min(cap, initial))
   const steps = Math.max(1, Math.round(Math.log2(scaleMax / min) * 8))
@@ -197,221 +421,222 @@ export function ContextManager({
         }}
       >
         <div className="ctx-heading">
-          <DialogTitle>Context window</DialogTitle>
+          <DialogTitle ref={heading} tabIndex={-1}>
+            {editing && preview ? "Adjust limits" : "Context window"}
+          </DialogTitle>
           <p className="truncate" title={model}>
             {model.split("/").pop()}
           </p>
         </div>
-        {preview && (
-          <section className="ctx-usage" aria-label="Token usage">
-            <div className="ctx-line">
-              <span>{count.exact ? "Prompt tokens" : "Estimated tokens"}</span>
-              {count.check ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={count.checking}
-                  onClick={count.check}
-                  title="Send the draft and selected history to your Colab tokenizer"
-                >
-                  {count.checking ? "Counting…" : count.failed ? "Retry count" : "Count on Colab"}
-                </Button>
-              ) : count.exact ? (
-                <small>Tokenizer</small>
-              ) : null}
-            </div>
-            <div aria-hidden="true" className="ctx-bar" data-full={overflow}>
-              <i
-                style={{
-                  transform: "scaleX(" + (target ? Math.min(1, count.used / target) : 0) + ")",
-                }}
-              />
-              <i
-                style={{
-                  transform:
-                    "scaleX(" + (target ? Math.min(1, (count.used + reserved) / target) : 0) + ")",
-                }}
-              />
-            </div>
-            <dl>
-              <div>
-                <dt>Input</dt>
-                <dd>{fmt(count.used)}</dd>
-              </div>
-              <div>
-                <dt>Reply space</dt>
-                <dd>{target ? fmt(reserved) : "—"}</dd>
-              </div>
-              <div>
-                <dt>Free</dt>
-                <dd>{target ? fmt(free - reserved) : "—"}</dd>
-              </div>
-            </dl>
-          </section>
-        )}
-        <section className="ctx-size">
-          <div className="ctx-line">
-            <label htmlFor="ctx-window">Window size</label>
-            <div className="ctx-tools">
-              <Button variant="ghost" size="sm" aria-pressed={!size} onClick={() => setSize("")}>
-                Auto
-              </Button>
-              <Amount
-                id="ctx-window"
-                name="Context tokens"
-                value={size}
-                set={setSize}
-                invalid={invalid}
-                placeholder={auto ? fmt(auto) : "Auto"}
-              />
-            </div>
-          </div>
-          <Slider
-            aria-label="Window size"
-            aria-valuetext={target ? fmt(target) + " tokens" : "Automatic"}
-            min={0}
-            max={steps}
-            value={[position]}
-            step={1}
-            onValueChange={([tick]) =>
-              setSize(
-                String(
-                  tick === steps
-                    ? scaleMax
-                    : Math.min(scaleMax, Math.round((min * 2 ** (tick / 8)) / 16) * 16),
-                ),
-              )
-            }
+        {preview && (!editing || preview.busy) ? (
+          <UsageOverview
+            turn={turn}
+            agentBudget={agentBudget}
+            busy={preview.busy}
+            count={count}
+            target={target}
+            limit={limit}
+            budgetOnly={external}
+            adjust={() => changeView(true)}
+            close={close}
           />
-          <div className="ctx-scale">
-            <button onClick={() => setSize(String(min))}>{fmt(min)}</button>
-            {info?.cacheBytesPerToken && !invalid && target > 0 ? (
-              <span title="Estimated key and value cache at this window size">
-                ~{cacheSize(info.cacheBytesPerToken * target)} cache
-              </span>
-            ) : null}
-            <button onClick={() => setSize(String(scaleMax))}>
-              {maximum ? "Max " : ""}
-              {fmt(scaleMax)}
-            </button>
-          </div>
-          {!maximum && (
-            <p className="ctx-note">
-              {external
-                ? "Server limit unknown. Set a budget for estimates."
-                : preview
-                  ? "Model limit unknown. Check the model card."
-                  : "Mistl checks the model limit when it loads."}
-            </p>
-          )}
-          {external && maximum && (
-            <p className="ctx-note">Your server controls the window. This budget is an estimate.</p>
-          )}
-        </section>
-        <div className="ctx-options">
-          <Disclosure
-            title="History & replies"
-            summary={turns === "1" ? "Latest turn" : turns ? "Last " + turns : "All turns"}
-          >
-            <div className="ctx-line">
-              <div>
-                Recent turns<small>Includes your next message</small>
+        ) : (
+          <>
+            <section className="ctx-size" inert={pending}>
+              {preview && count.used > 0 && (
+                <div className="ctx-line ctx-phase ctx-preview">
+                  <span>
+                    Chat input{!count.exact ? " ≈" : " "}
+                    {fmt(count.used)} tokens
+                  </span>
+                  <CountSource count={count} />
+                </div>
+              )}
+              <div className="ctx-line">
+                <label htmlFor="ctx-window">Window size</label>
+                <div className="ctx-tools">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={!size}
+                    onClick={() => setSize("")}
+                  >
+                    Auto
+                  </Button>
+                  <Amount
+                    id="ctx-window"
+                    name="Context tokens"
+                    value={size}
+                    set={setSize}
+                    invalid={invalid}
+                    placeholder={auto ? fmt(auto) : "Auto"}
+                  />
+                </div>
               </div>
-              <Amount
-                name="Recent turns"
-                value={turns}
-                set={setTurns}
-                placeholder="All"
-                invalid={invalidTurns}
+              <Slider
+                aria-label="Window size"
+                aria-valuetext={target ? fmt(target) + " tokens" : "Automatic"}
+                min={0}
+                max={steps}
+                value={[position]}
+                step={1}
+                onValueChange={([tick]) =>
+                  setSize(
+                    String(
+                      tick === steps
+                        ? scaleMax
+                        : Math.min(scaleMax, Math.round((min * 2 ** (tick / 8)) / 16) * 16),
+                    ),
+                  )
+                }
               />
-            </div>
-            <div className="ctx-line">
-              <div>
-                Reply limit<small>Blank uses Settings</small>
+              <div className="ctx-scale">
+                <button onClick={() => setSize(String(min))}>{fmt(min)}</button>
+                {info?.cacheBytesPerToken && !invalid && target > 0 ? (
+                  <span title="Estimated key and value cache at this window size">
+                    ~{cacheSize(info.cacheBytesPerToken * target)} cache
+                  </span>
+                ) : null}
+                <button onClick={() => setSize(String(scaleMax))}>
+                  {maximum ? "Max " : ""}
+                  {fmt(scaleMax)}
+                </button>
               </div>
-              <Amount
-                name="Reply limit in tokens"
-                value={reply}
-                set={setReply}
-                placeholder={preview ? fmt(preview.defaultReply) : "Default"}
-                invalid={invalidReply}
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setTurns("")
-                setReply("")
-              }}
-            >
-              <RotateCcw />
-              Reset limits
-            </Button>
-          </Disclosure>
-        </div>
-        <div className="ctx-actions">
-          {invalid || invalidReply || invalidTurns ? (
-            <p role="alert">
-              {invalid
-                ? `Enter ${fmt(min)} to ${fmt(cap)} tokens.`
-                : invalidTurns
-                  ? "Enter at least one turn or leave it blank."
-                  : `Set a reply limit between 1 and ${fmt(cap)}.`}
-            </p>
-          ) : preview && target > 0 && reserved < limit ? (
-            <div className="ctx-fit">
-              {overflow ? (
-                <p role="alert">
-                  {canFit ? "No room for a reply." : "Shorten your message or include fewer turns."}
+              {!maximum && (
+                <p className="ctx-note">
+                  {external
+                    ? "Server limit unknown. Set a budget for estimates."
+                    : preview
+                      ? "Model limit unknown. Check the model card."
+                      : "Mistl checks the model limit when it loads."}
                 </p>
-              ) : (
-                <p className="ctx-note">{fmt(reserved)} tokens left for the reply.</p>
               )}
-              {canFit && (
-                <Button variant="ghost" size="sm" onClick={() => setSize(String(suggested))}>
-                  Use {fmt(suggested)}
+              {external && maximum && (
+                <p className="ctx-note">
+                  Your server controls the window. This budget is an estimate.
+                </p>
+              )}
+            </section>
+            <section className="ctx-options" inert={pending}>
+              <div className="ctx-line">
+                <label htmlFor="ctx-reply">
+                  Reply limit<small>Includes reasoning</small>
+                </label>
+                <Amount
+                  id="ctx-reply"
+                  name="Reply limit in tokens"
+                  value={reply}
+                  set={setReply}
+                  placeholder={preview ? fmt(preview.defaultReply) : "Default"}
+                  invalid={invalidReply}
+                />
+              </div>
+              <div className="ctx-line">
+                <label htmlFor="ctx-history">
+                  Chat history<small>Turns including your next message</small>
+                </label>
+                <Amount
+                  id="ctx-history"
+                  name="Recent turns"
+                  value={turns}
+                  set={setTurns}
+                  placeholder="All"
+                  invalid={invalidTurns}
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setTurns("")
+                  setReply("")
+                }}
+              >
+                <RotateCcw /> Reset reply and history
+              </Button>
+            </section>
+            <div className="ctx-actions">
+              {invalid || invalidReply || invalidTurns ? (
+                <p role="alert">
+                  {invalid
+                    ? `Enter ${fmt(min)} to ${fmt(cap)} tokens.`
+                    : invalidTurns
+                      ? "Enter at least one turn or leave it blank."
+                      : `Set a reply limit between 1 and ${fmt(cap)}.`}
+                </p>
+              ) : preview && target > 0 && reserved < limit ? (
+                <div className="ctx-fit">
+                  {overflow ? (
+                    <p role="alert">
+                      {!count.exact
+                        ? "This message may be too long to fit."
+                        : canFit
+                          ? "No room for a reply."
+                          : "Shorten your message or include fewer turns."}
+                    </p>
+                  ) : (
+                    <p className="ctx-note">
+                      {!count.exact && "≈"}
+                      {fmt(reserved)} tokens left for the reply.
+                    </p>
+                  )}
+                  {canFit && (
+                    <Button variant="ghost" size="sm" onClick={() => setSize(String(suggested))}>
+                      Use {fmt(suggested)}
+                    </Button>
+                  )}
+                </div>
+              ) : null}
+              {oldRuntime ? (
+                <p className="ctx-note">
+                  Relaunch this model from the library to enable context controls.
+                </p>
+              ) : reload ? (
+                <p className="ctx-note">
+                  Reloads on the same device. Larger windows need more memory.
+                </p>
+              ) : !preview && size ? (
+                <p className="ctx-note">Larger windows need more memory.</p>
+              ) : null}
+              {needToken && (
+                <Input
+                  aria-label="Hugging Face read token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Hugging Face read token"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              )}
+              {failure && <p role="alert">Couldn’t reload. Check Runtime and try again.</p>}
+              <div className="ctx-footer">
+                {preview && !startEditing && (
+                  <Button variant="ghost" disabled={pending} onClick={() => changeView(false)}>
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  disabled={
+                    active ||
+                    invalid ||
+                    invalidTurns ||
+                    invalidReply ||
+                    !!(needToken && !password.trim())
+                  }
+                  onClick={() => void apply()}
+                >
+                  {pending ? (
+                    <Activity label="Reloading" />
+                  ) : reload ? (
+                    "Reload model"
+                  ) : (
+                    "Save for this model"
+                  )}
                 </Button>
-              )}
+              </div>
             </div>
-          ) : null}
-          {oldRuntime ? (
-            <p className="ctx-note">
-              Relaunch this model from the library to enable context controls.
-            </p>
-          ) : reload ? (
-            <p className="ctx-note">Reloads on the same device. Larger windows need more memory.</p>
-          ) : !preview && size ? (
-            <p className="ctx-note">Larger windows need more memory.</p>
-          ) : null}
-          {needToken && (
-            <Input
-              aria-label="Hugging Face read token"
-              type="password"
-              autoComplete="off"
-              placeholder="Hugging Face read token"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
-          {failure && <p role="alert">Couldn’t reload. Check Runtime and try again.</p>}
-          <Button
-            disabled={
-              active || invalid || invalidTurns || invalidReply || !!(needToken && !password.trim())
-            }
-            onClick={() => void apply()}
-          >
-            {pending ? (
-              <Activity label="Reloading" />
-            ) : preview?.busy ? (
-              "Waiting for reply"
-            ) : reload ? (
-              "Reload model"
-            ) : (
-              "Save for this model"
-            )}
-          </Button>
-        </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

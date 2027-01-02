@@ -11,11 +11,15 @@ import {
 import { notebookModel, load, save, type Settings as Preferences } from "@/lib/chat"
 import { IconButton } from "./Controls"
 import { HistoryList, type Library } from "./History"
+import { ProjectList } from "./agent/Projects"
+import type { Projects } from "@/lib/projects"
 import { Button } from "./ui/button"
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog"
 import mark from "/mistl.svg?inline"
 
 type Props = {
+  projects: Projects
+  startProject: (id: string) => void
   settings: Preferences
   library: Library
   start: () => void
@@ -23,7 +27,16 @@ type Props = {
   preferences: () => void
   models: () => void
 }
-export function Sidebar({ settings, library, start, search, preferences, models }: Props) {
+export function Sidebar({
+  settings,
+  library,
+  start,
+  search,
+  preferences,
+  models,
+  projects,
+  startProject,
+}: Props) {
   const [compact, setCompact] = useState(() => load("compact", false))
   const [drawer, setDrawer] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
@@ -64,6 +77,8 @@ export function Sidebar({ settings, library, start, search, preferences, models 
     fn()
   }
   function full(mobile: boolean) {
+    const scoped: Library = { ...library, select: (t) => go(() => library.select(t)) }
+    const ids = new Set(projects.items.map((p) => p.id))
     return (
       <div className="sidebar-inner">
         <div className="wordmark">
@@ -89,7 +104,16 @@ export function Sidebar({ settings, library, start, search, preferences, models 
             Model library
           </Button>
         )}
-        <HistoryList library={{ ...library, select: (t) => go(() => library.select(t)) }} />
+        <HistoryList
+          library={{
+            ...scoped,
+            threads: library.threads.filter((t) => !t.projectId || !ids.has(t.projectId)),
+          }}
+        >
+          {!notebookModel && (
+            <ProjectList projects={projects} library={scoped} start={startProject} go={go} />
+          )}
+        </HistoryList>
         <Button
           variant="ghost"
           className="account"

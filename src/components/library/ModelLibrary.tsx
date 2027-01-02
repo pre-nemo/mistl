@@ -30,13 +30,23 @@ type Props = {
   busy: boolean
   monitor: (platform: Platform) => void
   initial?: Platform
+  preferred?: string
 }
-export default function ModelLibrary({ back, runner, colab, busy, monitor, initial }: Props) {
+export default function ModelLibrary({
+  back,
+  runner,
+  colab,
+  busy,
+  monitor,
+  initial,
+  preferred = "",
+}: Props) {
   const [platform, choose] = useState<Platform>(initial ?? getPreferred)
-  const [selected, select] = useState("")
-  const [detail, showDetail] = useState(false)
-  const c = useCatalog()
-  const active = c.models.find((m) => m.id === selected) || c.models[0]
+  const [selected, select] = useState(preferred)
+  const [detail, showDetail] = useState(!!preferred)
+  const c = useCatalog(preferred)
+  const exact = c.models.find((m) => m.id === selected)
+  const active = exact || c.models[0]
   const list = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const narrow = () => matchMedia("(max-width: 860px)").matches
@@ -71,7 +81,7 @@ export default function ModelLibrary({ back, runner, colab, busy, monitor, initi
     }
   }
   return (
-    <div className="catalog" data-detail={!!(detail && active)} onKeyDown={keys}>
+    <div className="catalog" data-detail={!!(detail && exact)} onKeyDown={keys}>
       <div className="catalog-top">
         <Button variant="ghost" size="sm" onClick={back}>
           <ArrowLeft />

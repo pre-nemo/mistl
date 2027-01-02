@@ -37,6 +37,15 @@ export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof 
     />
   )
 }
+export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof Menu.Label>) {
+  return (
+    <Menu.Label
+      data-slot="dropdown-menu-label"
+      className={cn("px-3 py-1.5 text-xs font-medium text-muted-foreground select-none", className)}
+      {...props}
+    />
+  )
+}
 export function DropdownMenuSeparator() {
   return <Menu.Separator data-slot="dropdown-menu-separator" />
 }
