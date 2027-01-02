@@ -42,43 +42,47 @@ Open the localhost URL shown in your terminal, then select **Model library** in 
 
 ---
 
-## Workspaces (v0.6.0-alpha.1)
+## Workspaces & Autonomous Agent
 
-In the sidebar, use **Workspaces → +** to choose a local folder or enter its full path on the computer running Mistl. Start more chats under the same folder, then use **Search chats** to find them by workspace name. Removing a workspace keeps the files and moves its conversations into regular history.
+In the sidebar, use **Workspaces → +** to choose a local folder or enter its full path on the computer running Mistl. Start multiple chats under the same folder and use **Search chats** to find them by workspace name. Removing a workspace keeps your files untouched and moves its conversations into regular history.
 
-Mistl saves the folder location, identity, name and preferred model in this browser. It remembers the first model you use. Open the menu above the composer to change or forget it, start another chat or disconnect. Opening a saved library model takes you to its launch controls. You still choose when to start compute.
+Mistl saves the folder location, identity, name and preferred model in this browser. Open the menu above the composer to change or forget the saved model, start another chat, or disconnect. **Disconnect folder** forgets the folder location and opens a regular chat with your draft; choose **Reconnect folder** and pick the original folder to restore access.
 
-When models differ, **Once** keeps your saved choice. **Always** saves the active model for this workspace. **Never ask again** also uses the active model on future switches. To reset this, choose **Ask when models differ** in the workspace menu. You can dismiss the saved model reminder for this chat or hide it across the workspace from the same menu. These choices never grant file access.
+### Autonomous tasks, review & undo
 
-**Disconnect folder** forgets the folder location and opens a regular chat with your draft. Your workspace and chats stay in the sidebar. Reopening a chat does not restore file access. Choose **Reconnect folder** and select the original folder to see files again. Use **Remove workspace** in the sidebar to remove the workspace from the list.
+When a workspace is connected, the model uses authorized tools directly to inspect your project, read relevant files, propose edits, create files or folders, run optional terminal commands, and verify changes against disk before reporting completion:
 
-### Working with a file
+- **Permissions** — Open the shield menu in the composer to configure **File changes** (`Read only`, `Ask first`, `Allow edits`), **Terminal** (`Off`, `Ask first`, `Allow safe commands`), and **Web search** (`Off`, `Ask first`, `Allow`). Approvals are bound to the exact operation, workspace, and file revision.
+- **No artificial checkpoints** — Agent tasks run without hardcoded step, time, or task-token checkpoints. Loop/invalid-call guards and physical context-window compaction still protect against broken runs.
+- **Diff review & undo** — Click **Review changes** or any changed file row to open the right-side diff drawer with unified/split views, syntax highlighting, inline character diffs, and an adaptive file switcher (single-row tabs for 2–4 files, dropdown + pager for 5+ files or narrow screens). Repeated edits to the same file are grouped into one net diff. **Undo file** and **Undo task** restore exact bytes when files haven't been modified externally.
+- **Activity & timing** — Expand the activity summary to inspect real operations and optional **Technical details**. Live and completed **Worked for** / **Thought for** durations track active model time (excluding time spent waiting for approvals).
+- **Background execution & reload recovery** — Switch between chats, workspaces, Settings, or Model library without interrupting running tasks. Server-run tasks (Workspace and Chat + Web) and active thread state persist across page reloads. Direct Chat with Web set to **Off** still streams through the browser request.
+- **Rich output** — Responses render syntax-highlighted code blocks with language icons, copy, and wrap controls, plus inline and display math via KaTeX.
 
-1. Open **Files** and preview a file. **Select for agent** adds it to the composer without sending it.
-2. Choose **Ask about file** or **Suggest an edit** and enter your request. Review the destination before **Send once**. The model receives instructions, the file name, text and request. A Colab or server request sends this data to that destination. Check the file for secrets first.
-3. Read the proposed change. **Decline** leaves the file alone. **Apply edit** replaces one unique fragment. Review expires after two minutes. For manual edits, choose **Replace text** from the same menu. It works offline without a model.
-4. Open **View diff** from the chat or **Edits** above the composer. Select a file to compare versions. **Split** shows both sides on wider screens. **Undo** restores the previous version. Mistl keeps the latest change per file for up to five files in memory. Reloading, disconnecting, leaving the workspace, stopping the server or 30 minutes of folder inactivity ends this undo session. External edits invalidate the old review or undo.
+### Web search & citations
 
-This alpha supports existing, nonempty UTF-8 project files up to 64 KiB. The explorer filters the current directory and shows up to 512 eligible items. Hidden and ignored items, symlinks, hard links and common sensitive names are excluded. The filters cannot detect every secret. Use ordinary project files with backups. Custom permissions and alternate data streams may not survive replacement.
+Web search supports four providers configured in `~/.mistl/search-config.json` (or via Settings): **Tavily**, **Brave Search**, self-hosted **SearXNG**, and **builtin** (default, no API key required). The default `builtin` provider tries DuckDuckGo first and falls back to public feeds/APIs (Google News RSS, GDELT, Wikipedia, Hacker News, MDN, Stack Overflow, GitHub, npm, and `endoflife.date`) when DuckDuckGo challenges requests with a CAPTCHA. For reliable open-web search across all languages and niche topics, configure Tavily, Brave, or a SearXNG instance.
 
-File requests use a separate model call and can consume tokens and compute. Mistl shows reasoning only when the model provides it. An edit request asks for a short summary in the same reply. Chat history includes the request, the answer or applied edit summary, the relative file name for edits and line counts. Review the summary for private details before saving. File turns stay out of later prompts. Mistl keeps file snapshots, diffs and file reasoning out of chat history. Models that cannot produce a valid targeted edit can still answer questions. No command execution is available.
+### Security & model compatibility
+
+Hidden files, `.gitignore`/`.mistlignore` matches, symlinks, hard links, and common credential/secret paths are blocked from workspace access. Terminal commands run with workspace scoping, environment sanitization, secret redaction, command preview, and explicit approval rules. Model tool-calling uses native function-calling templates first, falling back to grammar-constrained or structured/XML protocols when supported; reliability varies by model family and size.
 
 ### Agent preview in regular chats
 
-Open **Agent** in the chat composer on localhost. On a narrow screen, use the folder icon. The preview runs on the computer hosting Mistl, without a model, tokens or a GPU.
+Open **Agent** in the chat composer on localhost (or the folder icon on narrow screens) to preview workspace inspection or a sample edit without a model, tokens, or a GPU.
 
-- **Sample task → Run sample** walks through a proposed edit. Review the diff, then apply it to an in-memory example or decline it. **Other scenarios** lets you try an interrupted or invalid response.
-- **Workspace → Choose folder** counts eligible project files and subfolders by name. You can also enter a path on the host computer. Mistl reads `.gitignore` and `.mistlignore` rules for this check. It skips hidden items, sensitive filenames, dependencies and build outputs. Large projects may show a partial count.
+- **Sample task → Run sample** walks through an in-memory edit review.
+- **Workspace → Choose folder** counts eligible project files and subfolders honoring `.gitignore` and `.mistlignore`.
 
-The sample cannot access your folder. **Disconnect folder** or close the preview to end access. For regular chats, this tab keeps up to three recent folder IDs per chat. The local server holds their paths in memory until you forget them, they’re evicted or the server stops. Temporary chats skip recents. The standalone notebook has no Agent preview.
+The standalone notebook does not include the local Workspace Agent or Agent preview.
 
 ## Google Colab
 
 For direct sign-in, configure a Google desktop OAuth client with access to the Colab scope. Save these values in a private `.env.local` beside `package.json` and restart Mistl. You can also set them as environment variables.
 
 ```dotenv
-EMBER_COLAB_CLIENT_ID=
-EMBER_COLAB_CLIENT_SECRET=
+MISTL_COLAB_CLIENT_ID=
+MISTL_COLAB_CLIENT_SECRET=
 ```
 
 Keep this file out of Git. Never prefix these variables with `VITE_`. Local chat and the portable notebook work without these credentials.
@@ -106,7 +110,7 @@ Mistl allocates a Colab GPU only when you press **Run** and opens chat as soon a
 
 ### Managed Python runner
 
-Install once in the project folder. For NVIDIA acceleration, use a CUDA-enabled PyTorch build; otherwise Mistl falls back to CPU. Set `EMBER_PYTHON` before starting Vite if you use a custom interpreter.
+Install once in the project folder. For NVIDIA acceleration, use a CUDA-enabled PyTorch build; otherwise Mistl falls back to CPU. Set `MISTL_PYTHON` before starting Vite if you use a custom interpreter.
 
 ```sh
 python -m pip install -r server/requirements.txt
