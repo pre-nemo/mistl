@@ -1,0 +1,397 @@
+/* 32px outer rhythm, 16px related content, 8px paired actions. */
+.edit-sheet {
+  --pad: clamp(16px, 3vw, 32px);
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 50;
+  width: min(100vw, 736px);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(20px, env(safe-area-inset-top)) var(--pad) max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(150deg in srgb-linear, var(--panel), var(--inset-surface) 55%);
+  box-shadow:
+    inset 1px 0 #ffffff0e,
+    -16px 0 56px #0005;
+  color: var(--text);
+  outline: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  animation: edit-enter 240ms var(--out);
+  transition: width 220ms var(--out);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes edit-enter {
+  from {
+    transform: translateX(12%);
+    opacity: 0;
+  }
+}
+.edit-sheet[data-split="true"] {
+  width: min(100vw, 1224px);
+}
+.edit-sheet > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.edit-sheet > .drawer-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.edit-sheet > .drawer-panel > .edit-meta {
+  flex-shrink: 0;
+}
+.edit-sheet > header,
+.edit-actions,
+.edit-path,
+.diff-tools,
+.diff-count,
+.diff-pages,
+.diff-more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.edit-sheet > header {
+  position: static;
+  justify-content: space-between;
+  height: auto;
+  margin: 0 -8px 20px 0;
+  padding: 0;
+}
+.edit-sheet [data-slot="dialog-title"] {
+  font-size: 22px;
+  font-weight: 560;
+  letter-spacing: -0.035em;
+  line-height: 28px;
+  outline: none;
+}
+.edit-sheet button[data-slot] {
+  min-height: 44px;
+  border-radius: 12px;
+}
+.edit-sheet button[data-size="icon"] {
+  width: 44px;
+  color: var(--secondary);
+}
+.edit-meta {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.edit-path,
+.edit-sheet button.edit-path {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: -0.014em;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  min-width: 0;
+}
+.edit-sheet button.edit-path {
+  justify-self: start;
+  margin: -8px 0 -8px -12px;
+  padding: 10px 12px;
+}
+.edit-path > svg:first-child {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--blue-bright);
+}
+.edit-files {
+  max-width: min(480px, 100vw - 24px);
+}
+.edit-files bdi {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.edit-files [data-slot="dropdown-menu-item"][data-selected="true"] {
+  background: var(--surface-top);
+  color: var(--text);
+}
+.edit-meta bdi,
+.edit-meta > p {
+  max-height: min(15dvh, 100px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.edit-meta > p {
+  color: var(--body);
+  font-size: 15px;
+  line-height: 24px;
+  max-width: 66ch;
+}
+.edit-meta .reasoning {
+  margin-block: -8px;
+}
+.edit-meta .reasoning-body > div {
+  max-height: min(16dvh, 6lh);
+}
+.diff {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.diff-tools {
+  margin: 0 -8px 8px 0;
+  gap: 4px;
+}
+.diff-tools [data-slot="button"] {
+  font-size: 13px;
+  color: var(--label);
+}
+.diff-count {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  font-weight: 500;
+}
+.diff-count > span:first-child {
+  color: var(--success);
+}
+.diff-count > span:last-child {
+  color: var(--color-destructive);
+}
+.diff-hint,
+.diff-head,
+.diff-pages,
+.edit-sheet footer p {
+  font-size: 13px;
+  color: var(--secondary);
+  line-height: 20px;
+}
+.diff-hint,
+.diff-head {
+  margin: 0 0 8px;
+}
+.diff-head,
+.diff-source[data-split="true"] .diff-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.diff-head > span {
+  padding-inline-start: 16px;
+}
+.diff-scroll {
+  flex: 1 1 auto;
+  min-height: 120px;
+  background: var(--well);
+  border-radius: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  box-shadow: inset 0 1px 3px #0003;
+}
+.edit-sheet :is(.diff-scroll, .diff-more):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.diff-source {
+  font:
+    13px/22px ui-monospace,
+    "Cascadia Code",
+    Consolas,
+    monospace;
+  letter-spacing: normal;
+  padding: 12px 0;
+  tab-size: 4;
+  --gutter: calc(var(--digits) + 12px);
+}
+.diff-source[data-wrap="false"] {
+  min-width: max-content;
+}
+.diff-source[data-wrap="false"] code {
+  white-space: pre;
+}
+.diff-line {
+  display: grid;
+  grid-template-columns: var(--gutter) var(--gutter) 24px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 2px 12px 2px 4px;
+  min-width: 0;
+}
+.diff-source[data-split="true"] .diff-line {
+  grid-template-columns: var(--gutter) 24px minmax(0, 1fr);
+}
+.diff-source[data-split="true"] .diff-row > :last-child {
+  box-shadow: inset 1px 0 var(--line);
+}
+.diff-blank {
+  background: #ffffff04;
+}
+.diff-line[data-kind="added"] {
+  background: #48cfad18;
+}
+.diff-line[data-kind="removed"] {
+  background: #fa778419;
+}
+.diff-line > span,
+.diff-line > i {
+  color: #a5aab1;
+  font-size: 12px;
+  font-style: normal;
+  text-align: right;
+  user-select: none;
+}
+.diff-line > i {
+  text-align: center;
+}
+.diff-line[data-kind="added"] > i {
+  color: var(--success);
+}
+.diff-line[data-kind="removed"] > i {
+  color: var(--color-destructive);
+}
+.diff-line mark {
+  background: #7ad2bb38;
+  color: #f2fffb;
+  border-radius: 3px;
+}
+.diff-line[data-kind="removed"] mark {
+  background: #ff9ba033;
+  color: #fff2f3;
+}
+.diff-line code {
+  font: inherit;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+.diff-more {
+  cursor: pointer;
+  min-height: 44px;
+  justify-content: center;
+  width: 100%;
+  font: 13px/20px var(--font-sans);
+  background: #82b2f60a;
+  color: var(--blue-bright);
+  gap: 8px;
+  transition:
+    background-color 140ms,
+    color 140ms;
+}
+.diff-more span {
+  color: var(--secondary);
+}
+.diff-more svg {
+  width: 14px;
+}
+.diff-more:active {
+  background: #82b2f622;
+}
+html:is([data-keyboard], [data-reduce]) .edit-sheet {
+  animation: none;
+  transition: none;
+}
+.diff-pages {
+  justify-content: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.edit-sheet footer {
+  flex-shrink: 0;
+  margin-top: 16px;
+}
+.edit-sheet footer p {
+  margin-bottom: 16px;
+  text-wrap: pretty;
+}
+.edit-sheet footer [role="alert"] {
+  color: var(--color-destructive);
+}
+.edit-sheet footer [role="status"] {
+  color: var(--success);
+}
+.edit-sheet footer:only-of-type:nth-child(2) {
+  margin: auto 0;
+}
+.edit-actions {
+  justify-content: flex-end;
+}
+.edit-actions button[data-slot] {
+  min-width: 116px;
+  min-height: 48px;
+}
+.edit-sheet.file-review .edit-actions button[data-variant="default"] {
+  min-width: 156px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .diff-more:hover {
+    background: #82b2f61a;
+  }
+}
+@media (max-width: 839px) {
+  .diff-layout {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .edit-sheet {
+    padding-block: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+  }
+  .edit-sheet > header {
+    margin-bottom: 12px;
+  }
+  .edit-meta {
+    gap: 8px;
+    margin-bottom: 0;
+  }
+  .edit-sheet footer {
+    margin-top: 16px;
+  }
+  .edit-actions {
+    gap: 8px;
+  }
+  .edit-actions button[data-slot],
+  .edit-sheet.file-review .edit-actions button[data-variant="default"] {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .diff-source {
+    font-size: 12px;
+    --gutter: calc(var(--digits) + 6px);
+  }
+  .diff-line > span {
+    font-size: 11px;
+  }
+}
+@media (max-height: 520px) {
+  .edit-sheet {
+    padding-block: 8px;
+    overflow-y: auto;
+  }
+  .edit-sheet > .drawer-panel {
+    overflow: visible;
+  }
+  .edit-sheet > header,
+  .edit-meta {
+    margin-bottom: 0;
+  }
+  .diff {
+    min-height: 152px;
+    overflow: visible;
+  }
+  .edit-sheet footer {
+    margin-top: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edit-sheet {
+    animation: none;
+    transition: none;
+  }
+}

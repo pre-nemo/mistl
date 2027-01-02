@@ -1,0 +1,433 @@
+/* Other workspace dialogs share the same focus treatment and inset. */
+[data-slot="dialog-content"].project-modal {
+  --inset: 24px;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--inset);
+  gap: 16px;
+  overscroll-behavior: contain;
+  box-shadow:
+    var(--edge),
+    0 24px 88px #0009;
+}
+.project-modal > * {
+  min-width: 0;
+  flex-shrink: 0;
+}
+.project-modal [data-slot="dialog-title"] {
+  padding: 0 44px 0 0;
+  line-height: 28px;
+  outline: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-modal [data-slot="dialog-close"],
+.project-modal .icon {
+  width: 44px;
+  height: 44px;
+}
+.project-modal [data-slot="dialog-close"] {
+  top: calc(var(--inset) - 8px);
+  right: calc(var(--inset) - 8px);
+  background: none;
+  transition:
+    transform 150ms var(--out),
+    background-color 140ms;
+}
+.project-modal [data-slot="dialog-close"]:active {
+  transform: scale(0.94);
+}
+.project-modal[aria-busy="true"] [data-slot="dialog-close"] {
+  display: none;
+}
+.project-modal button[data-variant] {
+  min-height: 44px;
+}
+.project-modal :is(button, pre, [role="region"]):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* One 16px indent per level. Cap the inset on deeply nested projects. */
+.file-browser {
+  --pad: 24px;
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 400px);
+  height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) var(--pad) max(20px, env(safe-area-inset-bottom));
+  background: linear-gradient(150deg in srgb-linear, var(--panel), var(--inset-surface) 55%);
+  color: var(--text);
+  box-shadow: inset 1px 0 #ffffff0e, -16px 0 56px #0005;
+  outline: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  animation: files-enter 220ms var(--out);
+}
+.file-browser[data-preview="true"] {
+  width: min(100%, 680px);
+}
+@keyframes files-enter {
+  from { transform: translateX(40px); opacity: 0; }
+}
+.file-heading,
+.file-root,
+.file-selection {
+  display: flex;
+  align-items: center;
+}
+.file-heading {
+  flex-shrink: 0;
+  margin-bottom: 20px;
+  gap: 12px;
+}
+.file-location {
+  flex: 1;
+  min-width: 0;
+}
+.file-heading [data-slot="dialog-title"] {
+  padding: 0;
+  outline: none;
+  font-size: 19px;
+  line-height: 24px;
+}
+.file-browser button.icon {
+  width: 44px;
+  height: 44px;
+}
+.file-browser[data-preview="true"] [data-slot="dialog-title"] {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.file-type-icon {
+  display: block;
+  flex: none;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+.file-heading .file-type-icon {
+  width: 24px;
+  height: 24px;
+}
+.file-tree .file-type-icon {
+  width: 20px;
+  height: 20px;
+}
+.drawer-file-tab .file-type-icon {
+  width: 16px;
+  height: 16px;
+}
+.file-root {
+  gap: 8px;
+  margin-right: -8px;
+}
+.file-navigation:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 160px;
+}
+.file-search {
+  position: relative;
+}
+.file-search > svg {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  color: var(--secondary);
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.file-search .icon {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.file-search input[data-slot] {
+  height: 44px;
+  padding-inline: 40px 44px;
+}
+.file-root {
+  margin-block: 16px 4px;
+}
+.file-root strong {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+}
+.file-root button.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.file-results,
+.file-source {
+  flex: 1 1 auto;
+  min-height: 64px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.file-results {
+  margin-inline: -8px;
+  padding-inline: 4px;
+  scroll-padding-block: 4px;
+}
+.file-tree[data-indent="true"],
+.file-tree .file-status {
+  margin-left: 15px;
+  border-left: 1px solid var(--line);
+}
+.file-tree .file-tree {
+  animation: fade 140ms ease;
+}
+.file-browser button.file-row[data-variant] {
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 8px;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 430;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  border-radius: 10px;
+  text-align: left;
+}
+.file-browser button.file-row:not([aria-expanded]) {
+  padding-left: 34px;
+}
+.file-browser button.file-row[data-variant]:not(:disabled):active {
+  transform: scale(0.99);
+}
+.file-row small {
+  display: block;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.file-row svg {
+  color: var(--secondary);
+}
+.file-row .lucide-check,
+.file-row .lucide-folder,
+.file-row .lucide-folder-open {
+  color: var(--blue-bright);
+}
+.file-row .lucide-folder,
+.file-row .lucide-folder-open {
+  fill: #82b2f61c;
+  width: 20px;
+  height: 18px;
+}
+.file-tree li + li {
+  margin-top: 2px;
+}
+.file-row .tree-caret {
+  transition: transform 160ms var(--out);
+}
+.file-row[aria-expanded="true"] .tree-caret {
+  transform: rotate(90deg);
+}
+.file-row[aria-current="true"] {
+  background: var(--choice);
+}
+.file-row .lucide-check {
+  margin-left: auto;
+}
+.file-navigation > .hint {
+  padding-top: 16px;
+  color: var(--secondary);
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+}
+.file-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 24px 12px;
+  gap: 12px;
+  text-align: center;
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.file-tree .file-status {
+  align-items: flex-start;
+  padding: 8px 16px;
+  font-size: 13px;
+  text-align: left;
+}
+.file-browser .file-more {
+  color: var(--blue-bright);
+  margin-left: 20px;
+}
+.file-browser :is(button, pre):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.file-path {
+  display: block;
+  margin-top: 2px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.file-source {
+  padding: 20px 16px;
+  background: var(--well);
+  box-shadow: inset 0 1px 4px #0002;
+  border-radius: 16px;
+  animation: fade 160ms ease;
+}
+.source-block, .source-line {
+  display: block;
+}
+.source-line,
+.source-plain {
+  --gutter: calc(var(--digits) * 1ch + 20px);
+  position: relative;
+  min-height: 1lh;
+  padding-left: var(--gutter);
+  unicode-bidi: isolate;
+}
+.source-line::before {
+  position: absolute;
+  content: attr(data-line);
+  width: calc(var(--digits) * 1ch);
+  left: 0;
+  text-align: right;
+  color: #8e949d;
+  user-select: none;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.file-source,
+.project-modal pre {
+  font:
+    13px/1.6 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  color: var(--text);
+}
+.file-source {
+  line-height: 22px;
+  font-variant-ligatures: none;
+}
+/* Identical syntax colors in the reader and review, including dark diff fills. */
+:is(.diff-line, .file-source) :is(.hljs-keyword, .hljs-meta, .hljs-selector-tag, .hljs-tag, .hljs-name, .hljs-link) {
+  color: var(--blue-bright);
+}
+:is(.diff-line, .file-source) :is(.hljs-string, .hljs-regexp, .hljs-attr, .hljs-attribute, .hljs-bullet, .hljs-addition) {
+  color: #97dec6;
+}
+:is(.diff-line, .file-source) :is(.hljs-title, .hljs-section, .hljs-variable, .hljs-type, .hljs-selector-class, .hljs-selector-id, .hljs-strong) {
+  color: #d2bcff;
+}
+:is(.diff-line, .file-source) :is(.hljs-number, .hljs-literal, .hljs-built_in, .hljs-symbol, .hljs-template-variable, .hljs-emphasis) {
+  color: #f3c696;
+}
+:is(.diff-line, .file-source) :is(.hljs-comment, .hljs-quote, .diff-eol) {
+  color: #acb3bd;
+}
+.file-source :is(.hljs-operator, .hljs-punctuation) {
+  color: #b6c1d4;
+}
+.file-selection {
+  margin-top: 24px;
+  justify-content: space-between;
+  gap: 12px;
+}
+.file-selection button[data-variant] {
+  min-height: 44px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-modal [data-slot="dialog-close"]:hover,
+  .file-browser .file-row:hover {
+    background: var(--hover);
+  }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .file-browser button.file-row[data-variant] {
+    min-height: 44px;
+  }
+  .file-search input[data-slot] {
+    font-size: 16px;
+  }
+}
+@media (max-width: 480px), (max-height: 480px) {
+  .file-browser {
+    --pad: 16px;
+  }
+  .file-source {
+    padding: 16px 12px;
+  }
+  .source-line,
+  .source-plain {
+    --gutter: calc(var(--digits) * 1ch + 12px);
+  }
+  .file-heading {
+    gap: 8px;
+  }
+  .file-heading .file-type-icon {
+    width: 20px;
+    height: 20px;
+  }
+  [data-slot="dialog-content"].project-modal {
+    --inset: 16px;
+    border-radius: 20px;
+    gap: 12px;
+  }
+  .file-selection {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+    gap: 8px;
+  }
+}
+@media (max-height: 400px) {
+  .file-navigation > .hint {
+    display: none;
+  }
+  .file-heading, .file-root {
+    margin-block: 0 8px;
+  }
+  .file-selection {
+    margin-top: 12px;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+html:is([data-keyboard], [data-reduce]) :is(.file-browser, .file-tree, .file-source) {
+  animation-duration: 1ms;
+  transition-duration: 0s;
+}
+html[data-keyboard] :is(.project-modal, .file-browser) * {
+  transition-duration: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .file-browser,
+  .file-browser * {
+    animation: none;
+    transition: none;
+  }
+  :is(.project-modal, .file-browser) button:not(:disabled):active {
+    transform: none !important;
+  }
+}
