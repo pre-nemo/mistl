@@ -46,10 +46,10 @@ async function getOrCreateBackend(server: ViteDevServer | PreviewServer): Promis
   ])
 
   const runner = createRunner()
-  const env = loadEnv(server.config.mode, server.config.root, "EMBER_COLAB_CLIENT_")
+  const env = loadEnv(server.config.mode, server.config.root, "MISTL_COLAB_CLIENT_")
   const auth = createColabAuth({
-    clientId: env.EMBER_COLAB_CLIENT_ID,
-    clientSecret: env.EMBER_COLAB_CLIENT_SECRET,
+    clientId: env.MISTL_COLAB_CLIENT_ID,
+    clientSecret: env.MISTL_COLAB_CLIENT_SECRET,
   })
   const colab = createColabRunner({ auth })
   const agent = createAgentApi()

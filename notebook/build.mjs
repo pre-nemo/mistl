@@ -24,7 +24,7 @@ export async function page() {
   const output = (Array.isArray(result) ? result[0] : result).output
   const js = output.find((o) => o.type === "chunk").code
   const css = output.find((o) => o.fileName.endsWith(".css")).source
-  return `<!DOCTYPE html><html class="dark" lang="en"><meta charset="utf-8"><title>Mistl</title><style>${css}</style><body><div id="root"></div><script>window.emberContext=__CONTEXT__;window.emberModel=__MODEL_ID__;</script><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`
+  return `<!DOCTYPE html><html class="dark" lang="en"><meta charset="utf-8"><title>Mistl</title><style>${css}</style><body><div id="root"></div><script>window.mistlContext=__CONTEXT__;window.mistlModel=__MODEL_ID__;</script><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`
 }
 
 function cell(source, cell_type = "code") {
