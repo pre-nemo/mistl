@@ -60,10 +60,11 @@ class Mistl(anywidget.AnyWidget):
         def generate():
             error = ""
             received = False
+            usage = {}
             try:
-                for _, text in ui_chunks(self.model, msg["chat"], stop):
+                for _, text in ui_chunks(self.model, msg["chat"], stop, usage):
                     received = True
-                    loop.call_soon_threadsafe(self.send, {"id": rid, "text": text})
+                    loop.call_soon_threadsafe(self.send, {"id": rid, "text": text, "usage": usage.copy()})
                 if not received:
                     error = "No reply. Try a different prompt."
             except ValueError as issue:
@@ -73,6 +74,6 @@ class Mistl(anywidget.AnyWidget):
                 error = "Generation failed. Check GPU memory and the chat template."
             finally:
                 loop.call_soon_threadsafe(self.tasks.pop, rid, None)
-                loop.call_soon_threadsafe(self.send, {"id": rid, "done": True, "error": error})
+                loop.call_soon_threadsafe(self.send, {"id": rid, "done": True, "error": error, "usage": usage})
 
         Thread(target=generate, daemon=True).start()

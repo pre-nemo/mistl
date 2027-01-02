@@ -320,7 +320,8 @@ def load_model(model_id, plan, hf_token=""):
             generating=False,
         )
         emit("EMBER_EVENT", {"phase": "ready", "device": gpu_name, "modelId": model_id,
-                             "context": _MODEL.context})
+                             "context": _MODEL.context,
+                             "capabilities": getattr(_MODEL, "capabilities", None)})
     except Exception as exc:
         detail = _redact(exc)
         low = detail.lower()
@@ -373,28 +374,47 @@ def stream_chat(chat, request_id=None):
     chars = 0
     tok = getattr(_MODEL, "tokenizer", None) or getattr(_MODEL, "template", None)
     full_text = [] if hasattr(tok, "encode") else None
+    usage = {}
+    last_sent_usage = None
     try:
         import ember_engines
-        for text, display in ember_engines.ui_chunks(_MODEL, chat, stop):
+        for text, display in ember_engines.ui_chunks(_MODEL, chat, stop, usage):
             if stop.is_set():
                 break
-            if not text:
+            usage_changed = bool(usage) and usage != last_sent_usage
+            if isinstance(display, ember_engines.ToolCallDelta):
+                now = time.monotonic()
+                if first_at is None:
+                    first_at = now
+                    _METRICS["ttftMs"] = int((first_at - t0) * 1000)
+                payload = {"tc": display["tool_calls"]}
+                if usage_changed:
+                    last_sent_usage = usage.copy()
+                    payload["usage"] = last_sent_usage
+                emit("EMBER_CHUNK", payload)
+                continue
+            if not text and not display:
                 continue
             now = time.monotonic()
             if first_at is None:
                 first_at = now
                 _METRICS["ttftMs"] = int((first_at - t0) * 1000)
-            chunks += 1
-            chars += len(text)
-            if full_text is not None:
-                full_text.append(text)
-            emit("EMBER_CHUNK", {"t": display})
+            if text:
+                chunks += 1
+                chars += len(text)
+                if full_text is not None and "completion_tokens" not in usage:
+                    full_text.append(text)
+            if usage_changed:
+                last_sent_usage = usage.copy()
+                emit("EMBER_CHUNK", {"t": display, "usage": last_sent_usage})
+            else:
+                emit("EMBER_CHUNK", {"t": display})
             elapsed_decode = max(0.05, now - first_at)
-            # Live approximate speed while streaming (refined with exact tokenizer count on completion).
-            _METRICS["tokensPerSec"] = round(max(chunks, chars / 4.0) / elapsed_decode, 1)
+            generated = usage.get("completion_tokens", max(chunks, chars / 4.0))
+            _METRICS["tokensPerSec"] = round(generated / elapsed_decode, 1)
         end = time.monotonic()
-        exact_tokens = None
-        if full_text:
+        exact_tokens = usage.get("completion_tokens")
+        if exact_tokens is None and full_text:
             try:
                 encoded = tok.encode("".join(full_text), add_special_tokens=False)
                 exact_tokens = int(encoded.shape[-1]) if hasattr(encoded, "shape") else len(encoded)
@@ -409,6 +429,8 @@ def stream_chat(chat, request_id=None):
         _METRICS["generatedTokens"] = gen_tokens
         _METRICS["totalReplies"] = int(_METRICS.get("totalReplies", 0)) + 1
         emit("EMBER_DONE", {
+            "usage": usage,
+            "finishReason": usage.get("finish_reason") or ("length" if gen_tokens >= int(chat.get("max_tokens") or 10**9) else "stop"),
             "tokensPerSec": tps,
             "ttftMs": ttft,
             "generatedTokens": gen_tokens,

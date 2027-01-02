@@ -41,7 +41,12 @@ export function readGguf(prefix, fileSize) {
   let template = false
   const types = new Set()
   let directory = false
-  let stringsLeft = 600000
+  // Large tokenizers can contain a 256K vocabulary and over 500K merge rules.
+  // Reserve the extra parsing budget for these two tables only.
+  let strings = 0
+  let tokenizerStrings = 0
+  let skipTo
+  let minimumBytes = 0
   try {
     let i = 0
     for (; i < Math.min(entries, 4096); i++) {
@@ -56,12 +61,31 @@ export function readGguf(prefix, fileSize) {
       } else if (type === 9) {
         const element = u32(),
           count = u64()
-        if (widths[element]) offset += widths[element] * count
-        else if (element === 8 && count <= stringsLeft) {
-          stringsLeft -= count
-          for (let j = 0; j < count; j++) string(0)
-        } else if (element === 8) break
-        else return invalid
+        if (widths[element]) {
+          // The parser uses the type and count only. The payload of a numeric
+          // array has a known end, unlike strings, templates and tensor entries.
+          offset += widths[element] * count
+          if (offset > data.length) skipTo = offset
+        } else if (element === 8) {
+          strings += count
+          if (name === "tokenizer.ggml.tokens" || name === "tokenizer.ggml.merges")
+            tokenizerStrings += count
+          if (strings > 1024 ** 2 || strings - tokenizerStrings > 600000) break
+          // Skip values without decoding vocabulary text or allocating BigInts.
+          for (let j = 0; j < count; j++) {
+            if (offset + 8 > data.length) {
+              minimumBytes = offset + 8 * (count - j)
+              throw new RangeError()
+            }
+            if (data.readUInt32LE(offset + 4) !== 0) throw invalid
+            offset += 8 + data.readUInt32LE(offset)
+            if (fileSize && offset > fileSize) throw invalid
+            if (offset > data.length) {
+              minimumBytes = offset + 8 * (count - j - 1)
+              throw new RangeError()
+            }
+          }
+        } else return invalid
       } else if (widths[type]) {
         if ([0, 2, 4, 10].includes(type))
           meta[name] =
@@ -130,6 +154,9 @@ export function readGguf(prefix, fileSize) {
     }),
     template,
     partial: !directory,
+    minimumBytes,
+    skipTo,
+    largeTokenizer: tokenizerStrings > 600000,
     splitCount: meta["split.count"],
     tensorTypes: [...types],
   }

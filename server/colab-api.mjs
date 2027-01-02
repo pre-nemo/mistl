@@ -518,14 +518,30 @@ export function createColabApi({ getAccessToken, fetchImpl = globalThis.fetch })
     }
     if (rt.endpoint) {
       const unassignUrl = `${COLAB_DOMAIN}/tun/m/unassign/${encodeURIComponent(rt.endpoint)}?authuser=0`
-      const first = await request(unassignUrl, { method: "GET", timeoutMs: 15000 })
-      if (first?.token) {
-        await request(unassignUrl, {
-          method: "POST",
-          headers: { "X-Goog-Colab-Token": first.token },
-          timeoutMs: 20000,
-        })
-        return
+      try {
+        const first = await request(unassignUrl, { method: "GET", timeoutMs: 15000 })
+        if (first?.token) {
+          await request(unassignUrl, {
+            method: "POST",
+            headers: { "X-Goog-Colab-Token": first.token },
+            timeoutMs: 20000,
+          })
+          return
+        }
+      } catch (err) {
+        if (!(err instanceof ColabApiError && err.status === 404)) throw err
+        // A 404 usually means Colab already ended this session. Confirm via live assignments before clearing.
+        const remaining = await listRuntimes().catch(() => null)
+        if (
+          Array.isArray(remaining) &&
+          !remaining.some(
+            (item) =>
+              (rt.runtimeName && item.runtimeName === rt.runtimeName) ||
+              (rt.endpoint && item.endpoint === rt.endpoint),
+          )
+        ) {
+          return
+        }
       }
     }
     throw Error("Colab did not confirm GPU release. Check your Colab sessions.")

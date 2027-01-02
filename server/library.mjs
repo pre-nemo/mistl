@@ -204,7 +204,7 @@ export function libraryApi(runner) {
           : await catalog(input, abort.signal)
         return reply(200, page)
       }
-      if (req.url === "/inspect") return reply(200, await inspectModel(input, "", true))
+      if (req.url === "/inspect") return reply(200, await inspectModel(input, "", true, abort.signal))
       if (req.url === "/runtime") return reply(200, runner.run(input))
       if (req.url === "/stats") return reply(200, await runner.stats())
       if (req.url === "/device") return reply(200, await hardware(input.refresh === true))

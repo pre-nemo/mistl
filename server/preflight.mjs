@@ -1,6 +1,8 @@
-import { catalog, knownSnapshot, summarize, validId } from "./hub.mjs"
+import { setTimeout as delay } from "node:timers/promises"
+import { catalog, fetchMetadata, knownSnapshot, summarize, validId } from "./hub.mjs"
 import { validPlan, tensorFiles, textConditional } from "./weights.mjs"
 import { denseCache, readGguf } from "./gguf.mjs"
+import { headerKey, recalledHeader, rememberHeader } from "./gguf-cache.mjs"
 import { llamaProblem } from "./llama-support.mjs"
 import { transformersSupport } from "./transformers-support.mjs"
 import { engine, fileProblem, fitOnColab } from "../src/lib/engines.mjs"
@@ -11,34 +13,56 @@ const cache = new Map()
 const snapshotKey = (id, revision, file, preview) =>
   JSON.stringify([id, revision, file || "", !!(file && preview)])
 
-// Only public metadata is shared, never credentials, signed download URLs or prompts.
-async function cached(key, load, token) {
-  if (token) return load()
-  const previous = cache.get(key)
-  if (previous?.expires > Date.now()) return previous.task
-  if (cache.size >= 64) cache.delete(cache.keys().next().value)
-  const task = load()
-  cache.set(key, { task, expires: Date.now() + 120000 })
-  try {
-    return await task
-  } catch (e) {
-    if (cache.get(key)?.task === task) cache.delete(key)
-    throw e
-  }
+// Cancelling a launch stops its transfer unless another tab still needs it.
+// A quick preview can reuse a completed deep check, but never waits for one.
+function lookup(key, signal, completedOnly = false) {
+  const entry = cache.get(key)
+  if (!entry || entry.expires <= Date.now() || entry.controller.signal.aborted) return
+  if (entry.complete) return entry.task
+  if (completedOnly) return
+  entry.readers++
+  if (!signal) return entry.task
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      if (--entry.readers === 0) entry.controller.abort()
+      reject(signal.reason)
+    }
+    signal.addEventListener("abort", cancel, { once: true })
+    entry.task.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel))
+  })
 }
 
-async function metadata(
-  url,
-  limit,
-  { token, range = false, start = 0, head = false, size, done } = {},
-) {
-  const signal = AbortSignal.timeout(start ? 60000 : 12000)
+// Only public metadata is shared, never credentials, signed download URLs or prompts.
+function cached(key, load, token, signal) {
+  signal?.throwIfAborted()
+  if (token) return load(signal)
+  const previous = lookup(key, signal)
+  if (previous) return previous
+  if (cache.size >= 64) cache.delete(cache.keys().next().value)
+  const entry = { controller: new AbortController(), readers: 0, expires: Infinity }
+  entry.task = load(entry.controller.signal).then(
+    (value) => {
+      entry.complete = true
+      entry.expires = Date.now() + 120_000
+      return value
+    },
+    (error) => {
+      if (cache.get(key) === entry) cache.delete(key)
+      throw error
+    },
+  )
+  cache.set(key, entry)
+  return lookup(key, signal)
+}
+
+async function requestFile(url, { token, range, head, signal }) {
   let next = new URL(url)
   for (let redirects = 0; redirects <= 4; redirects++) {
     const headers = {}
     if (token && next.origin === root) headers.Authorization = "Bearer " + token
-    if (range) headers.Range = "bytes=" + start + "-" + (start + limit - 1)
-    const res = await fetch(next, {
+    if (range) headers.Range = range
+    const request = range ? fetch : fetchMetadata
+    const res = await request(next, {
       method: head ? "HEAD" : "GET",
       headers,
       redirect: "manual",
@@ -63,43 +87,37 @@ async function metadata(
         throw Error("Unexpected file location.")
       continue
     }
-    if (
-      !res.ok ||
-      (range && res.status !== 206 && Number(res.headers.get("content-length") || Infinity) > limit)
-    ) {
+    if (!res.ok) {
       await res.body?.cancel()
-      throw Error([401, 403].includes(res.status) ? "Model access required." : "File unavailable.")
+      throw Object.assign(Error("File unavailable."), { status: res.status })
     }
-    if (head) return true
-    const contentRange = res.headers.get("content-range")
-    const bounds = contentRange?.match(/^bytes (\d+)-(\d+)\/(\d+|\*)$/i)
-    if (
-      range &&
-      ((start && res.status !== 206) ||
-        (contentRange &&
-          (!bounds || +bounds[1] !== start || (size && bounds[3] !== "*" && +bounds[3] !== size))))
-    ) {
-      await res.body?.cancel()
-      throw Error("Unexpected file range.")
-    }
-    const chunks = []
-    let total = 0
-    let milestone = 2 * 1024 ** 2
-    for await (const chunk of res.body) {
-      total += chunk.byteLength
-      if (total > limit) throw Error("Metadata too large.")
-      chunks.push(chunk)
-      if (done && total >= milestone) {
-        const bytes = Buffer.concat(chunks)
-        if (done(bytes)) return bytes
-        milestone *= 2
-      }
-    }
-    if (range && bounds && total !== +bounds[2] - start + 1) throw Error("Incomplete file range.")
-    const bytes = Buffer.concat(chunks)
-    return range ? bytes : JSON.parse(bytes.toString("utf8"))
+    return res
   }
   throw Error("Too many redirects.")
+}
+
+// Keep signed URLs, access tokens and transport diagnostics out of API errors.
+function checkFailure(error) {
+  if (error.resumeHeader) return Error("File check paused. Retry within two minutes to resume.")
+  if ([401, 403].includes(error.status)) return Error("Model access required.")
+  if (error.status === 429) return Error("Hugging Face is busy. Try again in a few minutes.")
+  if (error.status === 404) return Error("The model files changed. Open the model again.")
+  if (error.name === "TimeoutError" || error.status === 408)
+    return Error("Hugging Face file check timed out. Try again.")
+  return Error("Could not check Hugging Face files. Try again.")
+}
+
+async function metadata(url, limit, { token, head } = {}) {
+  const res = await requestFile(url, { token, head, signal: AbortSignal.timeout(12000) })
+  if (head) return true
+  const chunks = []
+  let total = 0
+  for await (const chunk of res.body) {
+    total += chunk.byteLength
+    if (total > limit) throw Error("Metadata too large.")
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"))
 }
 
 function resolve(id, revision, path) {
@@ -124,8 +142,7 @@ async function manifest(id, revision, token) {
       try {
         raw = await metadata(endpoint, 8 * 1024 ** 2, { token })
       } catch (err) {
-        if (err.message === "Model access required.") throw err
-        throw Error("Could not check Hugging Face files. Try again.")
+        throw checkFailure(err)
       }
       if (
         raw?.id?.toLowerCase() !== id.toLowerCase() ||
@@ -140,48 +157,188 @@ async function manifest(id, revision, token) {
   )
 }
 
-// A vocabulary can precede both the template and tensor directory. Read a second,
-// disjoint range only when needed. Never fetch the entire checkpoint as a fallback.
-async function inspectGguf(url, file, size, token, preview) {
-  const first = 128 * 1024
-  const limit = Math.min(size || Infinity, 12 * 1024 ** 2)
-  let prefix
-  try {
-    prefix = await cached(
-      "header:" + url,
-      () => metadata(url, first, { token, range: true, size }),
-      token,
+const previewBytes = 128 * 1024
+const headerLimit = 12 * 1024 ** 2
+const largeTokenizerLimit = 16 * 1024 ** 2
+
+// One short-lived public transfer, in memory only. This is a byte buffer,
+// never a compatibility result. A retry must still parse the complete header.
+let interrupted
+function pauseHeader(key, bytes, offset, limit, skipped) {
+  clearTimeout(interrupted?.timer)
+  const timer = setTimeout(() => {
+    interrupted = undefined
+  }, 120_000)
+  timer.unref()
+  interrupted = { key, bytes, offset, limit, skipped, timer }
+}
+
+function resumeHeader(key) {
+  if (!key || interrupted?.key !== key) return
+  const saved = interrupted
+  interrupted = undefined
+  clearTimeout(saved.timer)
+  return saved
+}
+
+// Each continuation must start at the next unread byte of the pinned file.
+// Refuse a CDN that ignores Range, even if the first bytes look like a GGUF.
+function matchesRange(res, start, end, size) {
+  const length = res.headers.get("content-length")
+  if (length !== null && Number(length) !== end - start) return false
+  if (res.status === 200) return start === 0 && end === size && Number(length) === size
+  const bounds = res.headers.get("content-range")?.match(/^bytes (\d+)-(\d+)\/(\d+|\*)$/i)
+  return (
+    res.status === 206 &&
+    bounds &&
+    +bounds[1] === start &&
+    +bounds[2] === end - 1 &&
+    (bounds[3] === "*" || (+bounds[3] >= end && (!size || +bounds[3] === size)))
+  )
+}
+
+// Large vocabularies can take over a minute on a healthy connection. Time out
+// inactivity separately from the overall budget. Resume only verified ranges.
+async function headerBytes(url, size, token, cancel, { prefix, initial, key } = {}) {
+  const max = Math.min(size || Infinity, prefix ? largeTokenizerLimit : previewBytes)
+  const saved = resumeHeader(key)
+  let limit = saved?.limit ?? Math.min(max, headerLimit)
+  const bytes = saved?.bytes ?? Buffer.alloc(max)
+  let offset = saved?.offset ?? (prefix ? prefix.copy(bytes) : 0)
+  const stride = 256 * 1024
+  let milestone = Math.max(offset + stride, initial?.minimumBytes || 0)
+  const deadline = AbortSignal.timeout(prefix ? 240_000 : 24_000)
+  const budget = cancel ? AbortSignal.any([deadline, cancel]) : deadline
+  let retries = 0
+  let skipped = saved?.skipped ?? 0
+  let received = 0
+  let transferMs = 0
+  nextRange: for (;;) {
+    budget.throwIfAborted()
+    const idle = new AbortController()
+    const signal = AbortSignal.any([budget, idle.signal])
+    const timer = setTimeout(
+      () => idle.abort(new DOMException("File transfer stalled.", "TimeoutError")),
+      prefix ? 20_000 : 12_000,
     )
-  } catch (error) {
-    if (error.message === "Model access required.") throw error
-    throw Error("Could not check Hugging Face files. Try again.")
+    try {
+      const range = `bytes=${offset}-${limit - 1}`
+      const started = performance.now()
+      const res = await requestFile(url, { token, range, signal })
+      const opened = performance.now()
+      if (!matchesRange(res, offset, limit, size) || !res.body) {
+        await res.body?.cancel()
+        throw Error("Unexpected file range.")
+      }
+      for await (const chunk of res.body) {
+        if (offset + chunk.length > limit) throw Error("Unexpected file range.")
+        if (!chunk.length) continue
+        timer.refresh()
+        bytes.set(chunk, offset)
+        offset += chunk.length
+        received += chunk.length
+        if (offset >= milestone && offset < limit) {
+          const part = bytes.subarray(0, offset)
+          const info = readGguf(part, size)
+          if (!info.partial) return part
+          // Only seek past a fixed-size array if transferring its remaining
+          // payload would be slower than opening another verified range.
+          const elapsed = transferMs + performance.now() - opened
+          if (
+            skipped < 2 &&
+            info.skipTo < limit &&
+            info.skipTo - offset >= 512 * 1024 &&
+            ((info.skipTo - offset) * elapsed) / received > 1.5 * (opened - started) + 250
+          ) {
+            offset = info.skipTo
+            milestone = offset + 1
+            skipped++
+            transferMs = elapsed
+            continue nextRange
+          }
+          // Unread strings each need at least an eight-byte length. Avoid
+          // rescanning the same vocabulary while that minimum is unavailable.
+          milestone = Math.max(offset + stride, info.minimumBytes)
+        }
+      }
+      if (offset === limit) {
+        const part = bytes.subarray(0, offset)
+        if (limit === max) return part
+        // Extend only for a large vocabulary followed by a merge table. No
+        // second budget or re-download of the already checked prefix.
+        const info = readGguf(part, size)
+        if (!info.partial || !info.largeTokenizer) return part
+        limit = max
+        milestone = Math.max(offset + stride, info.minimumBytes)
+        continue
+      }
+      throw Error("Incomplete file range.", { cause: "truncated" })
+    } catch (error) {
+      const transient =
+        idle.signal.aborted ||
+        error instanceof TypeError ||
+        error.cause === "truncated" ||
+        [408, 500, 502, 503, 504].includes(error.status)
+      if (
+        key &&
+        !cancel?.aborted &&
+        offset > prefix.length &&
+        offset < limit &&
+        (deadline.aborted || (transient && retries >= 2))
+      ) {
+        pauseHeader(key, bytes, offset, limit, skipped)
+        throw Object.assign(Error("Header transfer interrupted."), { resumeHeader: true })
+      }
+      budget.throwIfAborted()
+      if (!transient || offset >= limit || retries >= (prefix ? 2 : 1))
+        throw idle.signal.reason || error
+    } finally {
+      clearTimeout(timer)
+    }
+    await delay(300 * ++retries, undefined, { signal: budget })
   }
-  let info = readGguf(prefix, size)
-  if (
-    !preview &&
-    info.partial &&
-    prefix.length === first &&
-    limit > first &&
-    !llamaProblem(info.architecture, info.tensorTypes)
-  ) {
-    const done = (part) => !readGguf(Buffer.concat([prefix, part]), size).partial
-    const rest = await metadata(url, limit - first, {
+}
+
+async function inspectGguf(url, file, descriptor, token, preview, signal, isPublic) {
+  const size = descriptor?.size
+  let info
+  let saveKey
+  try {
+    const prefix = await cached(
+      "header:" + url,
+      (shared) => headerBytes(url, size, token, shared),
       token,
-      range: true,
-      start: first,
-      size,
-      done,
-    }).catch(() => {
-      throw Error("Could not check Hugging Face files. Try again.")
-    })
-    info = readGguf(Buffer.concat([prefix, rest]), size)
+      signal,
+    )
+    signal?.throwIfAborted()
+    info = readGguf(prefix, size)
+    if (
+      info.partial &&
+      prefix.length < (size || Infinity) &&
+      !llamaProblem(info.architecture, info.tensorTypes)
+    ) {
+      const key = isPublic && !token && headerKey(url, descriptor, prefix)
+      const verified = key && (await recalledHeader(key))
+      signal?.throwIfAborted()
+      if (verified) info = verified
+      else if (!preview) {
+        const header = await headerBytes(url, size, token, signal, { prefix, initial: info, key })
+        info = readGguf(header, size)
+        saveKey = key
+      }
+    }
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw checkFailure(error)
   }
   if (info.problem) return info
   const expected = Number(file.match(/-00001-of-(\d{5})\.gguf$/i)?.[1] || 1)
   if (info.splitCount !== undefined && info.splitCount !== expected)
     return { problem: "The GGUF header and split files don’t match." }
   if (!info.architecture) throw Error("Could not check Hugging Face files. Try again.")
-  if (!preview && info.partial && (!info.template || prefix.length === first)) {
+  if (saveKey && !info.partial && !llamaProblem(info.architecture, info.tensorTypes))
+    await rememberHeader(saveKey, info)
+  if (!preview && info.partial) {
     info.warning =
       "Mistl couldn’t verify the entire GGUF header. Loading may still use compute units."
     info.unverified = true
@@ -189,7 +346,7 @@ async function inspectGguf(url, file, size, token, preview) {
   return info
 }
 
-async function inspectFiles(raw, plan, token, preview) {
+async function inspectFiles(raw, plan, token, preview, signal) {
   const id = raw.id
   const files = raw.siblings
   const has = (path) => files.some((f) => f.rfilename === path)
@@ -204,19 +361,19 @@ async function inspectFiles(raw, plan, token, preview) {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw Error()
       return value
     } catch (error) {
-      if (error.message === "Model access required.") throw error
-      throw Error("Could not check Hugging Face files. Try again.")
+      throw checkFailure(error)
     }
   }
   const gated = !!raw.gated
   const canRead = !gated || !!token
   const gguf = plan.format === "gguf"
   const jinja = files.some((f) => f.rfilename === "chat_template.jinja" && f.size !== 0)
-  const [config, tokenizer] =
+  const [config, tokenizer, index] =
     !gguf && canRead
       ? await Promise.all([
           has("config.json") ? configFile("config.json") : null,
           !jinja && has("tokenizer_config.json") ? configFile("tokenizer_config.json") : null,
+          has("model.safetensors.index.json") ? configFile("model.safetensors.index.json") : null,
         ])
       : []
   const merged = { ...raw.config, ...config }
@@ -242,16 +399,24 @@ async function inspectFiles(raw, plan, token, preview) {
   if (gated && token) {
     try {
       await metadata(location(file), 0, { token, head: true })
-    } catch {
-      throw Error("Model access required. Check your Hugging Face read token.")
+    } catch (error) {
+      throw checkFailure(error)
     }
   }
   if (!canRead) return { ...facts, warning: "Access checked on Run." }
   if (gguf) {
     const problem = fileProblem(file)
     if (problem) return { ...facts, problem }
-    const size = files.find((f) => f.rfilename === file)?.size
-    const info = await inspectGguf(location(file), file, size, token, preview)
+    const descriptor = files.find((f) => f.rfilename === file)
+    const info = await inspectGguf(
+      location(file),
+      file,
+      descriptor,
+      token,
+      preview,
+      signal,
+      raw.private === false && raw.gated === false,
+    )
     if (info.problem) return { ...facts, problem: info.problem }
     facts.architecture = info.architecture
     facts.colabIssue = llamaProblem(info.architecture, info.tensorTypes)
@@ -278,8 +443,7 @@ async function inspectFiles(raw, plan, token, preview) {
     facts.cacheBytesPerToken = denseCache(text.model_type, text)
     facts.conditional = textConditional(merged.architectures?.[0])
     if (engine(format) === "Transformers") Object.assign(facts, transformersSupport(merged))
-    if (has("model.safetensors.index.json")) {
-      const index = await configFile("model.safetensors.index.json")
+    if (index) {
       const names = new Map(tensorFiles(files).map((f) => [f.rfilename, f.size]))
       const required = new Set(Object.values(index.weight_map || {}))
       if (!required.size || [...required].some((name) => !names.has(name)))
@@ -321,24 +485,26 @@ async function inspectFiles(raw, plan, token, preview) {
   return facts
 }
 
-export async function inspectModel({ id, plan }, token = "", preview = false) {
+export async function inspectModel({ id, plan }, token = "", preview = false, signal) {
+  signal?.throwIfAborted()
   if (!validId(id) || !validPlan(plan)) throw Error("Check the selected model file and format.")
   if (typeof token !== "string" || token.length > 1024 || /[\r\n]/.test(token))
     throw Error("Check your read token.")
   if (plan.revision && !token) {
     for (const mode of preview ? [false, true] : [false]) {
-      const existing = cache.get(snapshotKey(id, plan.revision, plan.file, mode))
-      if (existing?.expires > Date.now()) return existing.task
+      const key = snapshotKey(id, plan.revision, plan.file, mode)
+      const existing = lookup(key, signal, preview && !mode && !!plan.file)
+      if (existing) return existing
     }
   }
   const known = plan.revision && !token && knownSnapshot(id, plan.revision)
   const raw = known || (await manifest(id, plan.revision, token))
   if (preview && !token && !plan.revision) {
-    const full = cache.get(snapshotKey(id, raw.sha, plan.file, false))
-    if (full?.expires > Date.now()) return full.task
+    const full = lookup(snapshotKey(id, raw.sha, plan.file, false), signal, true)
+    if (full) return full
   }
   const key = snapshotKey(id, raw.sha, plan.file, preview)
-  return cached(key, () => inspectFiles(raw, plan, token, preview), token)
+  return cached(key, (shared) => inspectFiles(raw, plan, token, preview, shared), token, signal)
 }
 
 // Only on explicit request. Bound the number of Hub lookups and examine one
@@ -375,7 +541,7 @@ export async function alternatives({ query, exclude }, gpu, signal) {
         .sort((a, b) => Number(!!a.format) - Number(!!b.format) || b.bytes - a.bytes)
       const selected = choices[0]
       if (!selected) return
-      const facts = await inspectModel({ id, plan: selected }, "", true)
+      const facts = await inspectModel({ id, plan: selected }, "", true, signal)
       signal.throwIfAborted()
       const { problem, usage } = fitOnColab(selected, facts, gpu)
       if (problem || usage.ratio > 1 || facts.format !== selected.format) return

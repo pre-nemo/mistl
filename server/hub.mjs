@@ -1,6 +1,33 @@
+import { setTimeout as delay } from "node:timers/promises"
 import { weights, textConditional } from "./weights.mjs"
 import { auxiliary } from "../src/lib/engines.mjs"
 const hub = "https://huggingface.co/api/models"
+
+// At most one retry within the original time budget, only for Hub metadata
+// reads. Byte ranges have their own resumable transfer policy.
+export async function fetchMetadata(url, options) {
+  const { signal } = options
+  signal.throwIfAborted()
+  try {
+    const res = await fetch(url, options)
+    if (![408, 502, 503, 504].includes(res.status) || res.headers.has("retry-after")) return res
+    await res.body?.cancel()
+  } catch (error) {
+    signal.throwIfAborted()
+    if (
+      ![
+        "UND_ERR_CONNECT_TIMEOUT",
+        "UND_ERR_SOCKET",
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "EAI_AGAIN",
+      ].includes(error.cause?.code)
+    )
+      throw error
+  }
+  await delay(250, undefined, { signal })
+  return fetch(url, options)
+}
 // A direct result already contains the exact pinned file manifest. Share the
 // last few public snapshots with the checker instead of refetching on a click.
 const snapshots = new Map()
@@ -109,7 +136,7 @@ export async function catalog(
     if (license) p.append("filter", "license:" + license)
     if (cursor) p.set("cursor", cursor)
   }
-  const r = await fetch(url, {
+  const r = await fetchMetadata(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     redirect: "error",
   })
@@ -141,7 +168,7 @@ export async function catalog(
     ["exl2", "exl3"].includes(model.format) &&
     !model.variants?.length
   ) {
-    const refs = await fetch(hub + "/" + search + "/refs", {
+    const refs = await fetchMetadata(hub + "/" + search + "/refs", {
       signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
       redirect: "error",
     })

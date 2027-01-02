@@ -147,6 +147,7 @@ export function createColabRunner({
       variant: state.variant,
       plan: lastLaunch?.plan || null,
       context: ready ? state.context : null,
+      capabilities: ready ? state.capabilities || null : null,
       startedAt: state.startedAt,
       idleMinutes: lastLaunch?.idleMinutes ?? 0,
       releaseAt,
@@ -447,7 +448,7 @@ export function createColabRunner({
     const previousJob = state.job
     const [authStatus, files] = await Promise.all([auth.getStatus(), workerFiles()])
     if (!authStatus.signedIn) throw Error("Sign in to Google Colab first.")
-    const facts = await inspect({ id, plan }, hfToken)
+    const facts = await inspect({ id, plan }, hfToken, false, requestSignal)
     requestSignal?.throwIfAborted()
     if (previousJob !== state.job) throw Error("The active model changed. Try again.")
     plan = prepareColab(plan, facts, COLAB_GPU_CATALOG[acc], hfToken)
@@ -626,7 +627,10 @@ export function createColabRunner({
                 pushLog(state.detail)
               } else if (ev.phase === "ready") {
                 workerReady = ev.modelId === id
-                if (workerReady) state.context = ev.context || null
+                if (workerReady) {
+                  state.context = ev.context || null
+                  state.capabilities = ev.capabilities || null
+                }
                 if (ev.device) state.gpuName = ev.device
               }
             } catch {
@@ -705,11 +709,14 @@ export function createColabRunner({
         closeClients()
         // A warm kernel may already have restarted. Never call it ready after a cancelled switch.
         if (runtime && !releasingPrevious) {
-          try {
-            await api.deleteRuntime(runtime)
-            runtime = null
-          } catch {
-            // Keep the runtime reference for a second release attempt from the drawer.
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+              await api.deleteRuntime(runtime)
+              runtime = null
+              break
+            } catch {
+              if (attempt < 2) await new Promise((r) => setTimeout(r, 1200))
+            }
           }
         }
         if (runtime) {
@@ -804,6 +811,50 @@ export function createColabRunner({
     return safeStatus()
   }
 
+  const completionWaiters = []
+  function wakeNextCompletionWaiter() {
+    while (completionWaiters.length > 0 && !activeChat) {
+      const next = completionWaiters.shift()
+      if (!next.aborted) {
+        next.resolve()
+        return
+      }
+    }
+  }
+  function waitForCompletionSlot(clientSignal, maxWaitMs = 180_000) {
+    if (!activeChat) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const waiter = { aborted: false, resolve: null }
+      const cleanup = () => {
+        clearTimeout(timer)
+        clientSignal?.removeEventListener("abort", onAbort)
+        const idx = completionWaiters.indexOf(waiter)
+        if (idx >= 0) completionWaiters.splice(idx, 1)
+      }
+      const onAbort = () => {
+        waiter.aborted = true
+        cleanup()
+        reject(clientSignal?.reason || new DOMException("Stopped", "AbortError"))
+      }
+      const timer = setTimeout(() => {
+        waiter.aborted = true
+        cleanup()
+        reject(Object.assign(Error("Wait for the current reply to finish."), { source: "colab" }))
+      }, maxWaitMs)
+      timer.unref?.()
+      waiter.resolve = () => {
+        cleanup()
+        resolve()
+      }
+      if (clientSignal?.aborted) {
+        onAbort()
+        return
+      }
+      clientSignal?.addEventListener("abort", onAbort, { once: true })
+      completionWaiters.push(waiter)
+    })
+  }
+
   function stopGeneration() {
     const chat = activeChat
     if (!chat || chat.controller.signal.aborted) return chat?.stopping
@@ -844,8 +895,20 @@ export function createColabRunner({
     closeClients()
     try {
       if (currentRuntime) {
-        // End the assignment immediately, even if the kernel proxy is unreachable.
-        await api.deleteRuntime(currentRuntime)
+        // End the assignment immediately with bounded retry on transient API errors,
+        // even if the kernel proxy is unreachable.
+        let lastErr = null
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            await api.deleteRuntime(currentRuntime)
+            lastErr = null
+            break
+          } catch (err) {
+            lastErr = err
+            if (attempt < 3) await new Promise((r) => setTimeout(r, 1500 * attempt))
+          }
+        }
+        if (lastErr) throw lastErr
       }
       runtime = null
       modelKernelId = null
@@ -973,10 +1036,13 @@ export function createColabRunner({
       if (!releasing && runtime && modelClient === client) {
         state.phase = "ready"
         state.detail = "Ready"
-        scheduleRelease(request.sent ? null : deadline)
+        if (completionWaiters.length === 0) {
+          scheduleRelease(request.sent ? null : deadline)
+        }
         if (request.sent && releaseAt) await persistSession()
         void pollStatsOnce()
       }
+      wakeNextCompletionWaiter()
       if (signal.aborted && !res.destroyed && !res.writableEnded) res.end()
     }
   }
@@ -994,14 +1060,32 @@ export function createColabRunner({
     let emittedAny = false
     let completed = false
     let failedMsg = ""
+    // Forward only cumulative ID counts for this request. Runtime speed metrics
+    // can be estimates or belong to an earlier reply on a restored worker.
+    const writeDelta = (choices, data) => {
+      if (res.destroyed || signal.aborted) return
+      const usage = {}
+      for (const key of ["prompt_tokens", "completion_tokens"]) {
+        const n = data?.[key]
+        if (Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 24) usage[key] = n
+      }
+      const counted = Object.keys(usage).length > 0
+      if (choices.length || counted)
+        res.write(
+          "data: " + JSON.stringify({ choices, usage: counted ? usage : undefined }) + "\n\n",
+        )
+    }
     const parser = createLineParser((line) => {
       if (line.startsWith("EMBER_CHUNK ")) {
         try {
-          const { t } = JSON.parse(line.slice(12))
+          const { t, tc, usage } = JSON.parse(line.slice(12))
+          if (Array.isArray(tc) && tc.length && !res.destroyed && !signal.aborted) {
+            emittedAny = true
+            writeDelta([{ delta: { tool_calls: tc } }], usage)
+          }
           if (t && !res.destroyed && !signal.aborted) {
             emittedAny = true
-            const payload = JSON.stringify({ choices: [{ delta: { content: t } }] })
-            res.write(`data: ${payload}\n\n`)
+            writeDelta([{ delta: { content: t } }], usage)
           }
         } catch {
           // ignore
@@ -1010,6 +1094,7 @@ export function createColabRunner({
         try {
           const info = JSON.parse(line.slice(11))
           completed = true
+          writeDelta([], info.usage)
           state.stats = {
             ...(state.stats || {}),
             tokensPerSec: info.tokensPerSec ?? state.stats?.tokensPerSec ?? null,
@@ -1129,6 +1214,7 @@ export function createColabRunner({
         id: saved.id,
         variant: saved.variant,
         context: saved.context || null,
+        capabilities: saved.capabilities || null,
         accelerator: live.accelerator,
         highMem: live.highMem,
         gpuName: COLAB_GPU_CATALOG[live.accelerator]?.fullName || live.accelerator,
@@ -1167,6 +1253,188 @@ export function createColabRunner({
     }
   }
 
+  // Programmatic completion stream for Mistl's local autonomous agent engine.
+  // Shares the exact same warm kernel, token refresh, cancellation, non-retry,
+  // and idle-timer rules as streamChat without duplicating Colab orchestration.
+  async function runCompletion(chat, { job, signal: clientSignal, onChunk, onToolCall, onUsage } = {}) {
+    clientSignal?.throwIfAborted()
+    if ((job && state.job !== job) || (chat?.model && chat.model !== state.id)) {
+      throw Object.assign(Error("The active model changed. Reopen chat from Runtime."), {
+        source: "colab",
+      })
+    }
+    // Serialize concurrent agent turns cleanly on the shared single-GPU Colab kernel
+    // without allocating a second GPU or failing with 409 when multiple conversations run.
+    while (activeChat) {
+      if (releasing || !runtime || !modelClient) break
+      if (activeChat.controller.signal.aborted) {
+        const settling = activeChat.done || activeChat.stopping
+        if (settling) {
+          await Promise.race([
+            settling.catch(() => {}),
+            new Promise((r) => setTimeout(r, 8000)),
+            ...(clientSignal
+              ? [
+                  new Promise((resolve) => {
+                    if (clientSignal.aborted) resolve()
+                    else clientSignal.addEventListener("abort", resolve, { once: true })
+                  }),
+                ]
+              : []),
+          ])
+          clientSignal?.throwIfAborted()
+          continue
+        }
+      }
+      await waitForCompletionSlot(clientSignal)
+      clientSignal?.throwIfAborted()
+    }
+    if (activeChat) {
+      throw Object.assign(Error("Wait for the current reply to finish."), { source: "colab" })
+    }
+    if (releasing || !runtime || !modelClient || state.phase !== "ready") {
+      throw Object.assign(Error("Colab model is not ready. Launch a model first."), {
+        source: "colab",
+      })
+    }
+    const client = modelClient
+    let resolveDone
+    const request = {
+      controller: new AbortController(),
+      id: randomUUID(),
+      sent: false,
+      done: new Promise((r) => {
+        resolveDone = r
+      }),
+    }
+    activeChat = request
+    const { signal } = request.controller
+    const deadline = releaseAt
+    clearIdleTimer()
+    const onClientAbort = () => {
+      void stopGeneration()
+    }
+    clientSignal?.addEventListener("abort", onClientAbort, { once: true })
+    let emittedAny = false
+    let completed = false
+    let failedMsg = ""
+    let finalUsage = null
+    let finishReason = null
+    let turnStats = null
+    try {
+      const alive = await ensureFreshToken()
+      signal.throwIfAborted()
+      if (!alive || client !== modelClient) {
+        if (client === modelClient)
+          markDisconnected("Colab runtime ended (idle timeout or reclaimed).")
+        throw Object.assign(Error("Colab session ended. Resume to reconnect."), { source: "colab" })
+      }
+      if (!client.connected || client.ws?.readyState !== 1) {
+        state.phase = "reconnecting"
+        await retryConnection("Chat connection", signal, () => client.connect(signal))
+      }
+      signal.throwIfAborted()
+      if (client !== modelClient || !runtime)
+        throw Object.assign(Error("Colab runtime ended."), { source: "colab" })
+
+      state.phase = "generating"
+      const parser = createLineParser((line) => {
+        if (line.startsWith("EMBER_CHUNK ")) {
+          try {
+            const { t, tc, usage } = JSON.parse(line.slice(12))
+            if (usage && typeof usage === "object") {
+              finalUsage = { ...finalUsage, ...usage }
+              onUsage?.(finalUsage)
+            }
+            if (Array.isArray(tc) && tc.length && !signal.aborted) {
+              emittedAny = true
+              onToolCall?.(tc)
+            }
+            if (t && !signal.aborted) {
+              emittedAny = true
+              onChunk?.(t)
+            }
+          } catch {
+            // ignore
+          }
+        } else if (line.startsWith("EMBER_DONE ")) {
+          try {
+            const info = JSON.parse(line.slice(11))
+            completed = true
+            if (info.usage && typeof info.usage === "object") {
+              finalUsage = { ...finalUsage, ...info.usage }
+              onUsage?.(finalUsage)
+            }
+            finishReason = info.finishReason ?? finalUsage?.finish_reason ?? null
+            turnStats = {
+              tokensPerSec: info.tokensPerSec ?? null,
+              ttftMs: info.ttftMs ?? null,
+              elapsedMs: info.elapsedMs ?? null,
+              generatedTokens: info.generatedTokens ?? null,
+            }
+            state.stats = {
+              ...(state.stats || {}),
+              tokensPerSec: info.tokensPerSec ?? state.stats?.tokensPerSec ?? null,
+              ttftMs: info.ttftMs ?? state.stats?.ttftMs ?? null,
+              generatedTokens: info.generatedTokens ?? state.stats?.generatedTokens ?? 0,
+            }
+          } catch {
+            // ignore
+          }
+        } else if (line.startsWith("EMBER_ERR ")) {
+          try {
+            failedMsg = JSON.parse(line.slice(10)).error || "Generation failed on Colab."
+          } catch {
+            failedMsg = "Generation failed on Colab."
+          }
+        }
+      })
+
+      const code = [
+        "import json, ember_worker",
+        `ember_worker.stream_chat(json.loads(${JSON.stringify(JSON.stringify(chat))}), **({'request_id': '${request.id}'} if hasattr(ember_worker, '_REQUEST_ID') else {}))`,
+      ].join("\n")
+      signal.throwIfAborted()
+      request.sent = true
+      await client.execute(code, {
+        onStdout: (chunk) => parser.push(chunk),
+        idleTimeoutMs: 180_000,
+      })
+      parser.flush()
+      if (signal.aborted) throw clientSignal?.reason || new DOMException("Stopped", "AbortError")
+      if (failedMsg) throw Object.assign(Error(failedMsg), { source: "engine" })
+      if (!completed && emittedAny)
+        throw Object.assign(Error("Reply interrupted."), { source: "colab" })
+      if (!emittedAny && !completed)
+        throw Object.assign(Error("No output received from Colab model."), { source: "model" })
+      return {
+        usage: finalUsage,
+        finishReason,
+        ttftMs: turnStats?.ttftMs ?? null,
+        elapsedMs: turnStats?.elapsedMs ?? null,
+        tokensPerSec: turnStats?.tokensPerSec ?? null,
+      }
+    } catch (err) {
+      if (!completed && request.sent) await stopGeneration()
+      throw err
+    } finally {
+      clientSignal?.removeEventListener("abort", onClientAbort)
+      if (request.stopping) await request.stopping
+      if (activeChat === request) activeChat = null
+      if (!releasing && runtime && modelClient === client) {
+        state.phase = "ready"
+        state.detail = "Ready"
+        if (completionWaiters.length === 0) {
+          scheduleRelease(request.sent ? null : deadline)
+        }
+        if (request.sent && releaseAt) await persistSession()
+        void pollStatsOnce()
+      }
+      resolveDone?.()
+      wakeNextCompletionWaiter()
+    }
+  }
+
   function shutdown() {
     launchAbort?.abort()
     activeChat?.controller.abort()
@@ -1188,6 +1456,7 @@ export function createColabRunner({
     editing,
     release,
     streamChat,
+    runCompletion,
     count,
     resize,
     shutdown,

@@ -109,7 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             entry = {"id": name, "context_length": model.context["capacity"],
-                     "ember_context_window": True}
+                     "ember_context_window": True,
+                     "capabilities": getattr(model, "capabilities", None)}
             self.wfile.write(json.dumps({"data": [entry]}).encode())
             return
         if self.path == "/v1/stats":
@@ -159,25 +160,50 @@ class Handler(BaseHTTPRequestHandler):
         chunks = 0
         chars = 0
         parts = []
+        usage = {}
+        last_sent_usage = None
         try:
-            for text, display in ui_chunks(model, chat, stop):
+            for text, display in ui_chunks(model, chat, stop, usage):
+                usage_changed = bool(usage) and usage != last_sent_usage
+                if isinstance(display, ToolCallDelta):
+                    if first_at is None:
+                        first_at = time.monotonic()
+                        METRICS["ttftMs"] = int((first_at - t0) * 1000)
+                    msg_obj = {"choices": [{"delta": {"tool_calls": display["tool_calls"]}}]}
+                    if usage_changed:
+                        last_sent_usage = usage.copy()
+                        msg_obj["usage"] = last_sent_usage
+                    self.wfile.write(f"data: {json.dumps(msg_obj)}\n\n".encode())
+                    continue
                 now = time.monotonic()
                 if first_at is None:
                     first_at = now
                     METRICS["ttftMs"] = int((first_at - t0) * 1000)
-                chunks += 1
-                chars += len(text)
-                parts.append(text)
+                if text:
+                    chunks += 1
+                    chars += len(text)
+                    if "completion_tokens" not in usage:
+                        parts.append(text)
                 elapsed = max(0.05, now - first_at)
-                METRICS["tokensPerSec"] = round(max(chunks, chars / 4.0) / elapsed, 1)
-                payload = json.dumps({"choices": [{"delta": {"content": display}}]})
+                generated = usage.get("completion_tokens", max(chunks, chars / 4.0))
+                METRICS["tokensPerSec"] = round(generated / elapsed, 1)
+                msg_obj = {"choices": [{"delta": {"content": display}}]}
+                if usage_changed:
+                    last_sent_usage = usage.copy()
+                    msg_obj["usage"] = last_sent_usage
+                self.wfile.write(f"data: {json.dumps(msg_obj)}\n\n".encode())
+            if usage:
+                # Decoders may finish with a special token and no visible text.
+                fr = usage.get("finish_reason")
+                choices = [{"delta": {}, "finish_reason": fr}] if fr else []
+                payload = json.dumps({"choices": choices, "usage": usage})
                 self.wfile.write(f"data: {payload}\n\n".encode())
             self.wfile.write(b"data: [DONE]\n\n")
             end = time.monotonic()
             joined = "".join(parts)
-            exact = None
+            exact = usage.get("completion_tokens")
             tok = getattr(model, "tokenizer", None) or getattr(model, "template", None)
-            if tok is not None and hasattr(tok, "encode") and joined:
+            if exact is None and tok is not None and hasattr(tok, "encode") and joined:
                 try:
                     enc = tok.encode(joined, add_special_tokens=False)
                     exact = int(enc.shape[-1]) if hasattr(enc, "shape") else len(enc)
@@ -218,7 +244,7 @@ if __name__ == "__main__":
         if name == "HuggingFaceTB/SmolLM2-135M-Instruct" and not args.plan.get("format"):
             args.model = starter
         args.port = 0
-    from engines import load_engine, prompt_size, SetupError, ui_chunks
+    from engines import load_engine, prompt_size, SetupError, ToolCallDelta, ui_chunks
     kind = args.plan.get("format", "")
     try:
         native = None
@@ -252,6 +278,7 @@ if __name__ == "__main__":
         report("failed", error=message)
         sys.exit(1)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as httpd:
-        report("ready", port=httpd.server_port, device=model.device, context=model.context)
+        report("ready", port=httpd.server_port, device=model.device, context=model.context,
+               capabilities=getattr(model, "capabilities", None))
         print(f"{name} on {model.device} at http://127.0.0.1:{httpd.server_port}/v1", flush=True)
         httpd.serve_forever()
