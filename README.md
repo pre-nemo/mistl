@@ -42,6 +42,36 @@ Open the localhost URL shown in your terminal, then select **Model library** in 
 
 ---
 
+## Workspaces (v0.6.0-alpha.1)
+
+In the sidebar, use **Workspaces → +** to choose a local folder or enter its full path on the computer running Mistl. Start more chats under the same folder, then use **Search chats** to find them by workspace name. Removing a workspace keeps the files and moves its conversations into regular history.
+
+Mistl saves the folder location, identity, name and preferred model in this browser. It remembers the first model you use. Open the menu above the composer to change or forget it, start another chat or disconnect. Opening a saved library model takes you to its launch controls. You still choose when to start compute.
+
+When models differ, **Once** keeps your saved choice. **Always** saves the active model for this workspace. **Never ask again** also uses the active model on future switches. To reset this, choose **Ask when models differ** in the workspace menu. You can dismiss the saved model reminder for this chat or hide it across the workspace from the same menu. These choices never grant file access.
+
+**Disconnect folder** forgets the folder location and opens a regular chat with your draft. Your workspace and chats stay in the sidebar. Reopening a chat does not restore file access. Choose **Reconnect folder** and select the original folder to see files again. Use **Remove workspace** in the sidebar to remove the workspace from the list.
+
+### Working with a file
+
+1. Open **Files** and preview a file. **Select for agent** adds it to the composer without sending it.
+2. Choose **Ask about file** or **Suggest an edit** and enter your request. Review the destination before **Send once**. The model receives instructions, the file name, text and request. A Colab or server request sends this data to that destination. Check the file for secrets first.
+3. Read the proposed change. **Decline** leaves the file alone. **Apply edit** replaces one unique fragment. Review expires after two minutes. For manual edits, choose **Replace text** from the same menu. It works offline without a model.
+4. Open **View diff** from the chat or **Edits** above the composer. Select a file to compare versions. **Split** shows both sides on wider screens. **Undo** restores the previous version. Mistl keeps the latest change per file for up to five files in memory. Reloading, disconnecting, leaving the workspace, stopping the server or 30 minutes of folder inactivity ends this undo session. External edits invalidate the old review or undo.
+
+This alpha supports existing, nonempty UTF-8 project files up to 64 KiB. The explorer filters the current directory and shows up to 512 eligible items. Hidden and ignored items, symlinks, hard links and common sensitive names are excluded. The filters cannot detect every secret. Use ordinary project files with backups. Custom permissions and alternate data streams may not survive replacement.
+
+File requests use a separate model call and can consume tokens and compute. Mistl shows reasoning only when the model provides it. An edit request asks for a short summary in the same reply. Chat history includes the request, the answer or applied edit summary, the relative file name for edits and line counts. Review the summary for private details before saving. File turns stay out of later prompts. Mistl keeps file snapshots, diffs and file reasoning out of chat history. Models that cannot produce a valid targeted edit can still answer questions. No command execution is available.
+
+### Agent preview in regular chats
+
+Open **Agent** in the chat composer on localhost. On a narrow screen, use the folder icon. The preview runs on the computer hosting Mistl, without a model, tokens or a GPU.
+
+- **Sample task → Run sample** walks through a proposed edit. Review the diff, then apply it to an in-memory example or decline it. **Other scenarios** lets you try an interrupted or invalid response.
+- **Workspace → Choose folder** counts eligible project files and subfolders by name. You can also enter a path on the host computer. Mistl reads `.gitignore` and `.mistlignore` rules for this check. It skips hidden items, sensitive filenames, dependencies and build outputs. Large projects may show a partial count.
+
+The sample cannot access your folder. **Disconnect folder** or close the preview to end access. For regular chats, this tab keeps up to three recent folder IDs per chat. The local server holds their paths in memory until you forget them, they’re evicted or the server stops. Temporary chats skip recents. The standalone notebook has no Agent preview.
+
 ## Google Colab
 
 For direct sign-in, configure a Google desktop OAuth client with access to the Colab scope. Save these values in a private `.env.local` beside `package.json` and restart Mistl. You can also set them as environment variables.
@@ -64,7 +94,9 @@ Mistl allocates a Colab GPU only when you press **Run** and opens chat as soon a
 
 - **Memory breakdown** — Open the memory bar to see engine, weights, runtime reserve, and estimated KV cache. Switching GPU or context recalculates locally before anything is allocated.
 - **Compatibility checks** — Mistl checks the selected revision and weight files before requesting a Colab GPU. It checks chat templates, missing shards, known engine limitations and GPU requirements. For Transformers it checks the native model type and weight index. Colab-specific engine checks leave local installations available.
-- **GGUF files** — Opening a model reads up to 128 KiB of the first file. Run can extend that check to a total of 12 MiB to inspect the template, architecture and tensor types. Mistl skips helper files such as projectors, draft models and DStrix, and blocks known unsupported compression. If the check reaches its limit, you can choose another version or explicitly try the file. Loading can still fail because of file damage, runtime dependencies or actual free memory.
+- **GGUF files** — Opening a model reads up to 128 KiB of its first file. Run can inspect up to 12 MiB, or 16 MiB for large tokenizers, to check the template, architecture and tensor types. Mistl skips helper files and blocks known unsupported compression. If the check reaches its limit, you can choose another version or explicitly try the file.
+- **Repeat launches** — Mistl keeps up to 64 completed public GGUF checks for 30 days in `gguf-checks.json` in the app data folder. Reuse requires a matching revision, file path, size, Hugging Face file hash and header prefix. Mistl rechecks GPU fit and engine support on every launch. Private, gated and token-authenticated checks stay out of this disk cache.
+- **Interrupted checks** — If a public GGUF transfer times out, choose **Try again** within two minutes. Mistl can resume the last interrupted check in the same server session after matching the file. The partial data stays in memory and cannot authorize a GPU request.
 - **Find other versions** — Checks up to five related Hugging Face repositories against your selected Colab GPU at the default context size, favoring original weights and the largest estimated fit.
 - **No silent downgrades** — Original weights default to **16-bit** on CUDA; opt into **4-bit** under **Options**. Mistl never silently lowers precision, shortens context, or swaps files to make a model fit.
 
@@ -123,8 +155,9 @@ Then connect via **Connect GPU → Local** (presets included for **Mistl**, **Ol
 Click the **context ring** beside the composer, open **Settings → Responses → Context window**, or set **Options → Context window** before launching. Preferences are saved per model in this browser.
 
 - **Auto sizing** — Dynamic engines use the detected model limit (planning up to 8,192 tokens by default). Up-front engines (GGUF, ExLlama, vLLM) start at `min(8192, model limit)`, or `4096` if metadata is missing.
-- **Live breakdown** — Shows **Input** (selected history, attached text, instructions), **Reply space**, and **Free** space as you type. Use **Count on Colab** to tokenize your draft on the connected runtime without generating a reply.
-- **History & replies** — Limit recent turns or reply length without deleting older messages. Use **Reload model** to apply a new context allocation on the same device.
+- **Live usage** — The ring tracks chat input and the current reply, including reasoning. The popup shows the remaining space and the separate reply limit. Unused reply space stays free. Counts come from the runtime when available. Estimates are marked with ≈ or **Estimated**.
+- **Next message** — The last reply stays visible until you start drafting. Switch to **Next message** to preview the next input, which excludes prior reasoning. **Count on Colab** sends your draft and selected history to the connected tokenizer without generating a reply.
+- **Adjust limits** — Change window size, reply length and recent turns without deleting older messages. **Reload model** applies a new allocation on the same device when required.
 
 ---
 
