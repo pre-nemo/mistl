@@ -7,7 +7,7 @@ import { validContext, validPlan } from "./weights.mjs"
 import { inspectModel, prepareColab } from "./preflight.mjs"
 import { colabProblem } from "../src/lib/engines.mjs"
 import { localRequest } from "./model-api.mjs"
-import { createColabAuth, emberConfigDir } from "./colab-auth.mjs"
+import { createColabAuth, mistlConfigDir } from "./colab-auth.mjs"
 import { createColabApi, COLAB_GPU_CATALOG } from "./colab-api.mjs"
 import {
   JupyterKernelClient,
@@ -28,7 +28,7 @@ const IDLE_MINUTES = [0, 5, 10, 30]
 async function workerFiles() {
   return Promise.all(
     ["inference", "engines", "colab_worker"].map(async (name) => ({
-      path: name === "colab_worker" ? "ember_worker.py" : `ember_${name}.py`,
+      path: name === "colab_worker" ? "mistl_worker.py" : `mistl_${name}.py`,
       text: await readFile(`server/${name}.py`, "utf8"),
     })),
   )
@@ -55,8 +55,8 @@ export function createColabRunner({
   inspect = inspectModel,
   auth = createColabAuth(),
   api = createColabApi({ getAccessToken: () => auth.getAccessToken() }),
-  sessionPath = process.env.EMBER_COLAB_SESSION_PATH ||
-    join(emberConfigDir(), "colab-session.json"),
+  sessionPath = process.env.MISTL_COLAB_SESSION_PATH ||
+    join(mistlConfigDir(), "colab-session.json"),
   fetchImpl = globalThis.fetch,
   WebSocketImpl = globalThis.WebSocket,
 } = {}) {
@@ -256,7 +256,7 @@ export function createColabRunner({
         await monitorClient.connect()
       }
       const parser = createLineParser((line) => {
-        if (state.job !== job || !line.startsWith("EMBER_STATS ")) return
+        if (state.job !== job || !line.startsWith("MISTL_STATS ")) return
         try {
           const parsed = JSON.parse(line.slice(12))
           state.stats = parsed
@@ -265,7 +265,7 @@ export function createColabRunner({
           // ignore malformed line
         }
       })
-      await monitorClient.execute("import ember_worker; ember_worker.collect_stats()", {
+      await monitorClient.execute("import mistl_worker; mistl_worker.collect_stats()", {
         onStdout: (chunk) => parser.push(chunk),
         idleTimeoutMs: 12000,
       })
@@ -600,7 +600,7 @@ export function createColabRunner({
         state.detail = "Checking GPU environment…"
 
         const parser = createLineParser((line) => {
-          if (line.startsWith("EMBER_EVENT ")) {
+          if (line.startsWith("MISTL_EVENT ")) {
             try {
               const ev = JSON.parse(line.slice(12))
               if (ev.gpuName) state.gpuName = ev.gpuName
@@ -638,7 +638,7 @@ export function createColabRunner({
             }
             return
           }
-          if (line.startsWith("EMBER_LOG ")) {
+          if (line.startsWith("MISTL_LOG ")) {
             try {
               const ev = JSON.parse(line.slice(10))
               if (ev.line) pushLog(ev.line)
@@ -647,7 +647,7 @@ export function createColabRunner({
             }
             return
           }
-          if (line.startsWith("EMBER_ERR ")) {
+          if (line.startsWith("MISTL_ERR ")) {
             try {
               const ev = JSON.parse(line.slice(10))
               if (ev.error)
@@ -664,8 +664,8 @@ export function createColabRunner({
 
         // Never embed secrets in logs or persisted files; pass optional gated HF token strictly in kernel memory.
         const loadCode = [
-          "import json, ember_worker",
-          `ember_worker.load_model(${JSON.stringify(id)}, json.loads(${JSON.stringify(JSON.stringify(plan))}), ${JSON.stringify(hfToken || "")})`,
+          "import json, mistl_worker",
+          `mistl_worker.load_model(${JSON.stringify(id)}, json.loads(${JSON.stringify(JSON.stringify(plan))}), ${JSON.stringify(hfToken || "")})`,
         ].join("\n")
 
         await modelClient.execute(loadCode, {
@@ -777,7 +777,7 @@ export function createColabRunner({
       let output = ""
       // Only called explicitly from the dialog. Never evaluate a chat or log the draft.
       await modelClient.execute(
-        `import json, ember_worker\nember_worker.count_tokens(json.loads(${JSON.stringify(JSON.stringify(messages))}))`,
+        `import json, mistl_worker\nmistl_worker.count_tokens(json.loads(${JSON.stringify(JSON.stringify(messages))}))`,
         {
           signal,
           idleTimeoutMs: 12000,
@@ -786,7 +786,7 @@ export function createColabRunner({
           },
         },
       )
-      const line = output.split("\n").find((l) => l.startsWith("EMBER_COUNT "))
+      const line = output.split("\n").find((l) => l.startsWith("MISTL_COUNT "))
       const { tokens } = JSON.parse(line.slice(12))
       if (job !== state.job || !Number.isSafeInteger(tokens) || tokens < 0) throw Error()
       return { tokens }
@@ -864,7 +864,7 @@ export function createColabRunner({
   }
 
   async function stopWorker(chat) {
-    // Trigger clean stop_event inside ember_worker via monitorKernel so CUDA stays healthy.
+    // Trigger clean stop_event inside mistl_worker via monitorKernel so CUDA stays healthy.
     if (monitorClient?.connected) {
       try {
         await monitorClient.execute(
@@ -1076,7 +1076,7 @@ export function createColabRunner({
         )
     }
     const parser = createLineParser((line) => {
-      if (line.startsWith("EMBER_CHUNK ")) {
+      if (line.startsWith("MISTL_CHUNK ")) {
         try {
           const { t, tc, usage } = JSON.parse(line.slice(12))
           if (Array.isArray(tc) && tc.length && !res.destroyed && !signal.aborted) {
@@ -1090,7 +1090,7 @@ export function createColabRunner({
         } catch {
           // ignore
         }
-      } else if (line.startsWith("EMBER_DONE ")) {
+      } else if (line.startsWith("MISTL_DONE ")) {
         try {
           const info = JSON.parse(line.slice(11))
           completed = true
@@ -1104,7 +1104,7 @@ export function createColabRunner({
         } catch {
           // ignore
         }
-      } else if (line.startsWith("EMBER_ERR ")) {
+      } else if (line.startsWith("MISTL_ERR ")) {
         try {
           failedMsg = JSON.parse(line.slice(10)).error || "Generation failed on Colab."
         } catch {
@@ -1116,8 +1116,8 @@ export function createColabRunner({
     try {
       // The control ID lives outside the chat payload, including on restored older workers.
       const code = [
-        "import json, ember_worker",
-        `ember_worker.stream_chat(json.loads(${JSON.stringify(JSON.stringify(chat))}), **({'request_id': '${request.id}'} if hasattr(ember_worker, '_REQUEST_ID') else {}))`,
+        "import json, mistl_worker",
+        `mistl_worker.stream_chat(json.loads(${JSON.stringify(JSON.stringify(chat))}), **({'request_id': '${request.id}'} if hasattr(mistl_worker, '_REQUEST_ID') else {}))`,
       ].join("\n")
       if (signal.aborted || res.destroyed) return
       if (request.turnId) {
@@ -1188,7 +1188,7 @@ export function createColabRunner({
       // A kernel can outlive its model (for example after a restart).
       let loaded = ""
       await modelClient.execute(
-        "import ember_worker; print(ember_worker._MODEL_ID if ember_worker._MODEL is not None else '')",
+        "import mistl_worker; print(mistl_worker._MODEL_ID if mistl_worker._MODEL is not None else '')",
         {
           onStdout: (chunk) => {
             loaded += chunk
@@ -1339,7 +1339,7 @@ export function createColabRunner({
 
       state.phase = "generating"
       const parser = createLineParser((line) => {
-        if (line.startsWith("EMBER_CHUNK ")) {
+        if (line.startsWith("MISTL_CHUNK ")) {
           try {
             const { t, tc, usage } = JSON.parse(line.slice(12))
             if (usage && typeof usage === "object") {
@@ -1357,7 +1357,7 @@ export function createColabRunner({
           } catch {
             // ignore
           }
-        } else if (line.startsWith("EMBER_DONE ")) {
+        } else if (line.startsWith("MISTL_DONE ")) {
           try {
             const info = JSON.parse(line.slice(11))
             completed = true
@@ -1381,7 +1381,7 @@ export function createColabRunner({
           } catch {
             // ignore
           }
-        } else if (line.startsWith("EMBER_ERR ")) {
+        } else if (line.startsWith("MISTL_ERR ")) {
           try {
             failedMsg = JSON.parse(line.slice(10)).error || "Generation failed on Colab."
           } catch {
@@ -1391,8 +1391,8 @@ export function createColabRunner({
       })
 
       const code = [
-        "import json, ember_worker",
-        `ember_worker.stream_chat(json.loads(${JSON.stringify(JSON.stringify(chat))}), **({'request_id': '${request.id}'} if hasattr(ember_worker, '_REQUEST_ID') else {}))`,
+        "import json, mistl_worker",
+        `mistl_worker.stream_chat(json.loads(${JSON.stringify(JSON.stringify(chat))}), **({'request_id': '${request.id}'} if hasattr(mistl_worker, '_REQUEST_ID') else {}))`,
       ].join("\n")
       signal.throwIfAborted()
       request.sent = true

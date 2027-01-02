@@ -38,7 +38,7 @@ def parent_watch():
 
 def report(phase, **extra):
     if args.managed:
-        print("EMBER " + json.dumps({"phase": phase, **extra}), flush=True)
+        print("MISTL " + json.dumps({"phase": phase, **extra}), flush=True)
 
 
 def collect_local_stats():
@@ -109,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             entry = {"id": name, "context_length": model.context["capacity"],
-                     "ember_context_window": True,
+                     "mistl_context_window": True,
                      "capabilities": getattr(model, "capabilities", None)}
             self.wfile.write(json.dumps({"data": [entry]}).encode())
             return

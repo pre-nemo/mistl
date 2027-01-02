@@ -314,7 +314,7 @@ export class JupyterKernelClient {
     const payload = {
       header: {
         msg_id: msgId,
-        username: "ember",
+        username: "mistl",
         session: this.sessionId,
         msg_type: "execute_request",
         version: "5.3",

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { emberConfigDir } from "./colab-auth.mjs"
+import { mistlConfigDir } from "./colab-auth.mjs"
 
 // Cache the parser's findings, never an approval to launch. Bump the schema
 // when changing the meaning of a parsed field or a GGUF validity check.
@@ -60,7 +60,7 @@ async function entries(path) {
 }
 
 export async function recalledHeader(key) {
-  const records = await entries(join(emberConfigDir(), "gguf-checks.json"))
+  const records = await entries(join(mistlConfigDir(), "gguf-checks.json"))
   return records.find((entry) => entry.key === key)?.info
 }
 
@@ -79,7 +79,7 @@ export function rememberHeader(key, result) {
   }
   const time = Date.now()
   const record = { key, time, info, checksum: digest(JSON.stringify([key, time, info])) }
-  const dir = emberConfigDir()
+  const dir = mistlConfigDir()
   const path = join(dir, "gguf-checks.json")
   // Serialize updates from different tabs. A failed cache write cannot block a launch.
   writing = writing

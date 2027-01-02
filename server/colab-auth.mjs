@@ -18,12 +18,12 @@ function base64url(buffer) {
   return buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-export function emberConfigDir() {
-  if (process.env.EMBER_DATA_DIR) return process.env.EMBER_DATA_DIR
+export function mistlConfigDir() {
+  if (process.env.MISTL_DATA_DIR) return process.env.MISTL_DATA_DIR
   if (process.platform === "win32") {
-    return join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "Ember")
+    return join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "Mistl")
   }
-  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ember")
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "mistl")
 }
 
 function callbackPage(ok, title, subtitle) {
@@ -49,9 +49,9 @@ p{margin:0;color:#a5a7ac;font-size:13px}
 }
 
 export function createColabAuth({
-  storePath = process.env.EMBER_COLAB_AUTH_PATH || join(emberConfigDir(), "colab-auth.json"),
-  clientId = process.env.EMBER_COLAB_CLIENT_ID,
-  clientSecret = process.env.EMBER_COLAB_CLIENT_SECRET,
+  storePath = process.env.MISTL_COLAB_AUTH_PATH || join(mistlConfigDir(), "colab-auth.json"),
+  clientId = process.env.MISTL_COLAB_CLIENT_ID,
+  clientSecret = process.env.MISTL_COLAB_CLIENT_SECRET,
   fetchImpl = globalThis.fetch,
 } = {}) {
   let cached = undefined // undefined = not loaded yet, null = signed out

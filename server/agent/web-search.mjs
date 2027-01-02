@@ -13,7 +13,7 @@ import { Readable, pipeline } from "node:stream"
 import { createGunzip, createBrotliDecompress, createInflate } from "node:zlib"
 import { sensitive } from "../../src/lib/route.mjs"
 
-const SEARCH_CONFIG_FILE = join(homedir(), ".ember", "search-config.json")
+const SEARCH_CONFIG_FILE = join(homedir(), ".mistl", "search-config.json")
 const VALID_SEARCH_PROVIDERS = new Set(["builtin", "searxng", "brave", "tavily"])
 const SEARCH_CACHE_TTL_MS = 5 * 60_000
 const SEARCH_CACHE_MAX = 64

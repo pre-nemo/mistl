@@ -80,11 +80,11 @@ class ChatModel:
         if not self.tokenizer.chat_template:
             raise ValueError("Choose an instruct or chat model with a chat template.")
         tpl = self.tokenizer.chat_template if isinstance(self.tokenizer.chat_template, str) else ""
-        # Reuse engines.py capability inspection across local, Colab (ember_engines), and notebook cells.
+        # Reuse engines.py capability inspection across local, Colab (mistl_engines), and notebook cells.
         _inspect = globals().get("inspect_template_capabilities")
         if _inspect is None:
             try:
-                from ember_engines import inspect_template_capabilities as _inspect
+                from mistl_engines import inspect_template_capabilities as _inspect
             except ImportError:
                 try:
                     from engines import inspect_template_capabilities as _inspect

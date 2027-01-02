@@ -1,6 +1,6 @@
 """Mistl worker running inside a Google Colab Jupyter kernel.
 
-Uploaded alongside ember_inference.py and ember_engines.py over Colab's official
+Uploaded alongside mistl_inference.py and mistl_engines.py over Colab's official
 Jupyter Contents API. Emits structured JSON lines on stdout for Mistl's local
 bridge and exposes a loopback-only control endpoint inside the Colab VM so a
 second lightweight kernel can trigger clean generation stops and read live
@@ -103,7 +103,7 @@ def ensure_control_server():
 
 
 def _run_pip(args, label):
-    emit("EMBER_EVENT", {"phase": "setup", "detail": label})
+    emit("MISTL_EVENT", {"phase": "setup", "detail": label})
     env = dict(os.environ)
     env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     proc = subprocess.Popen(
@@ -124,15 +124,15 @@ def _run_pip(args, label):
         if len(tail) > 25:
             tail.pop(0)
         if any(k in line.lower() for k in ("collecting", "downloading", "installing", "building", "successfully", "error")):
-            emit("EMBER_LOG", {"line": line[:240]})
+            emit("MISTL_LOG", {"line": line[:240]})
     code = proc.wait()
     if code != 0:
         raise RuntimeError(f"Package setup failed ({label}): " + (tail[-1] if tail else f"exit {code}"))
 
 
 def ensure_dependencies(plan):
-    import ember_engines
-    loader = ember_engines.engine_for(plan)
+    import mistl_engines
+    loader = mistl_engines.engine_for(plan)
     if loader == "MLX LM":
         raise RuntimeError("MLX needs Apple silicon. Select another version for Colab.")
     if plan.get("fp8Activations"):
@@ -209,7 +209,7 @@ def _install_progress_hook():
 
     state = {"last": 0.0}
 
-    class EmberTqdm(BaseTqdm):
+    class MistlTqdm(BaseTqdm):
         def __init__(self, *args, **kwargs):
             kwargs["disable"] = False
             super().__init__(*args, **kwargs)
@@ -227,7 +227,7 @@ def _install_progress_hook():
                 state["last"] = now
                 elapsed = max(0.05, now - self._t0)
                 emit(
-                    "EMBER_EVENT",
+                    "MISTL_EVENT",
                     {
                         "phase": "downloading",
                         "file": (self.desc or "").strip()[:120],
@@ -240,12 +240,12 @@ def _install_progress_hook():
 
     orig = getattr(hf_utils, "tqdm", None)
     if orig is not None:
-        hf_utils.tqdm = EmberTqdm
+        hf_utils.tqdm = MistlTqdm
     try:
         import huggingface_hub.file_download as fd
         orig_fd = getattr(fd, "tqdm", None)
         if orig_fd is not None:
-            fd.tqdm = EmberTqdm
+            fd.tqdm = MistlTqdm
     except Exception:
         orig_fd = None
 
@@ -278,14 +278,14 @@ def load_model(model_id, plan, hf_token=""):
         except Exception:
             pass
 
-    emit("EMBER_EVENT", {"phase": "setup", "detail": "Preparing " + plan.get("engine", "model") + "…"})
+    emit("MISTL_EVENT", {"phase": "setup", "detail": "Preparing " + plan.get("engine", "model") + "…"})
     ensure_dependencies(plan)
 
     import torch
-    import ember_engines
+    import mistl_engines
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-    emit("EMBER_EVENT", {"phase": "downloading", "detail": f"Preparing {model_id.split('/')[-1]}…", "gpuName": gpu_name})
+    emit("MISTL_EVENT", {"phase": "downloading", "detail": f"Preparing {model_id.split('/')[-1]}…", "gpuName": gpu_name})
 
     prev_token = os.environ.get("HF_TOKEN")
     if hf_token:
@@ -295,19 +295,19 @@ def load_model(model_id, plan, hf_token=""):
 
     def on_progress(stage):
         if stage == "tokenizer":
-            emit("EMBER_EVENT", {"phase": "downloading", "detail": "Loading tokenizer…"})
+            emit("MISTL_EVENT", {"phase": "downloading", "detail": "Loading tokenizer…"})
         elif stage == "download":
-            emit("EMBER_EVENT", {"phase": "downloading", "detail": "Fetching model files…"})
+            emit("MISTL_EVENT", {"phase": "downloading", "detail": "Fetching model files…"})
         elif stage == "weights":
-            emit("EMBER_EVENT", {"phase": "loading", "detail": "Loading weights onto GPU…"})
+            emit("MISTL_EVENT", {"phase": "loading", "detail": "Loading weights onto GPU…"})
 
     try:
         kind = plan.get("format", "")
         native = None
         if kind in ("", "bitsandbytes"):
-            from ember_inference import ChatModel
+            from mistl_inference import ChatModel
             native = ChatModel
-        _MODEL = ember_engines.load_engine(model_id, plan, native, progress=on_progress, require_gpu=True)
+        _MODEL = mistl_engines.load_engine(model_id, plan, native, progress=on_progress, require_gpu=True)
         _MODEL_ID = model_id
         _PLAN = plan
         _METRICS.update(
@@ -319,13 +319,13 @@ def load_model(model_id, plan, hf_token=""):
             generatedTokens=0,
             generating=False,
         )
-        emit("EMBER_EVENT", {"phase": "ready", "device": gpu_name, "modelId": model_id,
+        emit("MISTL_EVENT", {"phase": "ready", "device": gpu_name, "modelId": model_id,
                              "context": _MODEL.context,
                              "capabilities": getattr(_MODEL, "capabilities", None)})
     except Exception as exc:
         detail = _redact(exc)
         low = detail.lower()
-        if isinstance(exc, ember_engines.SetupError):
+        if isinstance(exc, mistl_engines.SetupError):
             msg = detail
         elif "chat template" in low:
             msg = "This model has no chat template. Choose an instruct or chat model."
@@ -339,7 +339,7 @@ def load_model(model_id, plan, hf_token=""):
             msg = "Could not load this GGUF with llama.cpp. Choose another version."
         else:
             msg = detail[:280] or "Could not load model on Colab."
-        emit("EMBER_ERR", {"error": msg})
+        emit("MISTL_ERR", {"error": msg})
         raise
     finally:
         restore_tqdm()
@@ -351,19 +351,19 @@ def load_model(model_id, plan, hf_token=""):
 
 
 def count_tokens(messages):
-    import ember_engines
-    emit("EMBER_COUNT", {"tokens": ember_engines.prompt_size(_MODEL, messages)})
+    import mistl_engines
+    emit("MISTL_COUNT", {"tokens": mistl_engines.prompt_size(_MODEL, messages)})
 
 
 def stream_chat(chat, request_id=None):
     global _ACTIVE_STOP, _REQUEST_ID
     if _MODEL is None:
-        emit("EMBER_ERR", {"error": "No model loaded in Colab runtime."})
+        emit("MISTL_ERR", {"error": "No model loaded in Colab runtime."})
         return
     stop = Event()
     with _LOCK:
         if request_id and request_id == _CANCELLED_ID:
-            emit("EMBER_DONE", {"stopped": True, "generatedTokens": 0})
+            emit("MISTL_DONE", {"stopped": True, "generatedTokens": 0})
             return
         _ACTIVE_STOP = stop
         _REQUEST_ID = request_id
@@ -377,12 +377,12 @@ def stream_chat(chat, request_id=None):
     usage = {}
     last_sent_usage = None
     try:
-        import ember_engines
-        for text, display in ember_engines.ui_chunks(_MODEL, chat, stop, usage):
+        import mistl_engines
+        for text, display in mistl_engines.ui_chunks(_MODEL, chat, stop, usage):
             if stop.is_set():
                 break
             usage_changed = bool(usage) and usage != last_sent_usage
-            if isinstance(display, ember_engines.ToolCallDelta):
+            if isinstance(display, mistl_engines.ToolCallDelta):
                 now = time.monotonic()
                 if first_at is None:
                     first_at = now
@@ -391,7 +391,7 @@ def stream_chat(chat, request_id=None):
                 if usage_changed:
                     last_sent_usage = usage.copy()
                     payload["usage"] = last_sent_usage
-                emit("EMBER_CHUNK", payload)
+                emit("MISTL_CHUNK", payload)
                 continue
             if not text and not display:
                 continue
@@ -406,9 +406,9 @@ def stream_chat(chat, request_id=None):
                     full_text.append(text)
             if usage_changed:
                 last_sent_usage = usage.copy()
-                emit("EMBER_CHUNK", {"t": display, "usage": last_sent_usage})
+                emit("MISTL_CHUNK", {"t": display, "usage": last_sent_usage})
             else:
-                emit("EMBER_CHUNK", {"t": display})
+                emit("MISTL_CHUNK", {"t": display})
             elapsed_decode = max(0.05, now - first_at)
             generated = usage.get("completion_tokens", max(chunks, chars / 4.0))
             _METRICS["tokensPerSec"] = round(generated / elapsed_decode, 1)
@@ -428,7 +428,7 @@ def stream_chat(chat, request_id=None):
         _METRICS["ttftMs"] = ttft
         _METRICS["generatedTokens"] = gen_tokens
         _METRICS["totalReplies"] = int(_METRICS.get("totalReplies", 0)) + 1
-        emit("EMBER_DONE", {
+        emit("MISTL_DONE", {
             "usage": usage,
             "finishReason": usage.get("finish_reason") or ("length" if gen_tokens >= int(chat.get("max_tokens") or 10**9) else "stop"),
             "tokensPerSec": tps,
@@ -438,7 +438,7 @@ def stream_chat(chat, request_id=None):
             "stopped": bool(request_id and request_id == _CANCELLED_ID),
         })
     except Exception as exc:
-        emit("EMBER_ERR", {"error": _redact(exc)[:260]})
+        emit("MISTL_ERR", {"error": _redact(exc)[:260]})
     finally:
         stop.set()
         with _LOCK:
@@ -521,4 +521,4 @@ def collect_stats():
     except Exception:
         pass
 
-    emit("EMBER_STATS", stats)
+    emit("MISTL_STATS", stats)

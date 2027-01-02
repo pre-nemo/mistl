@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { emberConfigDir } from "../colab-auth.mjs"
+import { mistlConfigDir } from "../colab-auth.mjs"
 import { ADAPTER_VERSION } from "./adapters.mjs"
 
 export const BENCHMARK_VERSION = "2.0.0"
@@ -19,7 +19,7 @@ export const CAPABILITY_STATUSES = Object.freeze([
 const MAX_CACHE_ENTRIES = 64
 
 function defaultCachePath() {
-  return process.env.EMBER_AGENT_BENCHMARKS_PATH || join(emberConfigDir(), "agent-benchmarks.json")
+  return process.env.MISTL_AGENT_BENCHMARKS_PATH || join(mistlConfigDir(), "agent-benchmarks.json")
 }
 
 export function estimateParamBillions(modelId = "") {

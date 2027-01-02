@@ -9,7 +9,7 @@ import { alternatives, inspectModel } from "./preflight.mjs"
 import { COLAB_GPU_CATALOG } from "./colab-api.mjs"
 import { localRequest } from "./model-api.mjs"
 
-const python = process.env.EMBER_PYTHON || (process.platform === "win32" ? "python" : "python3")
+const python = process.env.MISTL_PYTHON || (process.platform === "win32" ? "python" : "python3")
 const options = {
   windowsHide: true,
   env: { ...process.env, HF_HUB_DISABLE_IMPLICIT_TOKEN: "1", HF_HUB_DISABLE_PROGRESS_BARS: "1" },
@@ -83,7 +83,7 @@ export function createRunner() {
       60 * 60 * 1000,
     )
     lines.on("line", (line) => {
-      if (worker !== child || !line.startsWith("EMBER ")) return
+      if (worker !== child || !line.startsWith("MISTL ")) return
       let data
       try {
         data = JSON.parse(line.slice(6))
