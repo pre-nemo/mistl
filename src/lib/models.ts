@@ -88,6 +88,7 @@ export type Runtime = {
   job?: string
   device?: string
   startedAt?: number
+  capabilities?: { supportsTemplateTools?: boolean; toolFormat?: string | null; engine?: string } | null
 }
 
 export const sizes: Record<string, string> = {

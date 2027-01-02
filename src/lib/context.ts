@@ -11,6 +11,7 @@ import {
 } from "./chat"
 import { api, type Runtime } from "./models"
 import { colabApi, type ColabStatus } from "./colab"
+import { textWeight } from "./token-usage"
 
 export type ContextInfo = {
   maximum: number | null
@@ -81,11 +82,7 @@ type Packed = ReturnType<typeof packMessages>
 export function estimateTokens(messages: Packed) {
   let n = 3
   for (const { content } of messages) {
-    // The regex engine can skip runs of ASCII quickly, including long code attachments.
-    let weight = content.length * 0.27
-    for (const match of content.matchAll(/[^\x00-\x7f]/g))
-      weight += match[0].charCodeAt(0) < 0x2e80 ? 0.28 : 0.73
-    n += 4 + Math.ceil(weight)
+    n += 4 + Math.ceil(textWeight(content) / 100)
   }
   return n
 }
@@ -96,6 +93,7 @@ export type Preview = {
   instructions: string
   defaultReply: number
   busy: boolean
+  reserveTurn: boolean
 }
 
 export function usePreview(
@@ -113,6 +111,7 @@ export function usePreview(
     const draft: Message = { role: "user", content: text.trim(), file }
     return {
       connection: conn,
+      reserveTurn: !retry && !draft.content && !file,
       messages: retry
         ? messages.slice(0, -1)
         : busy || (!draft.content && !file)
@@ -128,10 +127,14 @@ export function usePreview(
 export function useUsage(preview: Preview | undefined, turns: number) {
   const [result, setResult] = useState<{ key: symbol; tokens: number }>()
   const [check, setCheck] = useState<{ key: symbol }>()
-  const input = useMemo(
-    () => (preview ? packMessages(preview.messages, preview.instructions, turns) : []),
-    [preview, turns],
-  )
+  const input = useMemo(() => {
+    // During generation the per-request meter owns the count. Do not repack
+    // or re-tokenize the entire history on each animation frame.
+    if (!preview || preview.busy) return []
+    // A blank draft still takes one of the requested turns in the next prompt.
+    const history = preview.reserveTurn && turns ? turns - 1 : turns
+    return packMessages(turns && !history ? [] : preview.messages, preview.instructions, history)
+  }, [preview, turns])
   const estimate = useMemo(() => (input.length ? estimateTokens(input) : 0), [input])
   // Never retain a copy of a past draft or attachment in count state.
   const key = useMemo(() => Symbol(), [input])
@@ -151,13 +154,14 @@ export function useUsage(preview: Preview | undefined, turns: number) {
           { job, messages: input },
           controller.signal,
         )
-        if (!controller.signal.aborted && Number.isSafeInteger(tokens) && tokens >= 0) {
+        if (!controller.signal.aborted && Number.isSafeInteger(tokens) && tokens > 0) {
           setResult({ key, tokens })
           return tokens
         }
       } catch {
-        if (!controller.signal.aborted) setResult({ key, tokens: -1 })
+        // An interrupted or unavailable tokenizer leaves the estimate in place.
       }
+      if (!controller.signal.aborted) setResult({ key, tokens: -1 })
       return -1
     }
     let task: Promise<number> | undefined

@@ -99,6 +99,7 @@ export type ColabStatus = {
   hasRuntime: boolean
   canResume: boolean
   lastLaunch: { id: string; accelerator: string; highMem: boolean } | null
+  capabilities?: { supportsTemplateTools?: boolean; toolFormat?: string | null; engine?: string } | null
 }
 
 export const emptyColabStatus: ColabStatus = {

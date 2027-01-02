@@ -1,6 +1,7 @@
 import { readReply } from "./stream.mjs"
 import { createReplyParser } from "./reasoning.mjs"
 import { original, type Look } from "../components/mascot/look"
+import type { SavedAgentRun } from "./workspace-agent"
 
 // Some notebook hosts sandbox iframe origins, making randomUUID unavailable.
 export function newId(): string {
@@ -9,14 +10,24 @@ export function newId(): string {
 
 export type Attachment = { name: string; text: string }
 export type Message = {
+  citations?: import("./workspace-agent").AgentCitation[]
+  searchSubject?: string
+  toolChoice?: string
+  calculation?: boolean
+  workspaceAction?: boolean
+  edit?: { receipt: string; path: string; added: number; removed: number }
+  agentRun?: SavedAgentRun
   role: "assistant" | "user"
   content: string
   file?: Attachment
   model?: string
   reasoning?: string
+  thinkingMs?: number
+  thinkingStartedAt?: number
   error?: string
 }
 export type Thread = {
+  projectId?: string
   title?: string
   pinned?: boolean
   id: string
@@ -104,8 +115,13 @@ export async function discover(server: Server, signal: AbortSignal): Promise<Con
   return { ...server, models, limits, adjustableModels, model: models[0], provider: "local" }
 }
 
-function notebookReply(chat: unknown, signal: AbortSignal, emit: (value: string) => void) {
-  return new Promise<void>((resolve, reject) => {
+function notebookReply(
+  chat: unknown,
+  signal: AbortSignal,
+  emit: (value: string) => void,
+  onUsage?: (data: unknown) => void,
+) {
+  return new Promise<unknown>((resolve, reject) => {
     const id = newId()
     const send = (type: string) =>
       parent.postMessage({ type, id, chat: type === "chat" ? chat : undefined }, "*")
@@ -117,17 +133,18 @@ function notebookReply(chat: unknown, signal: AbortSignal, emit: (value: string)
       send("stop")
       finish("Notebook timed out. Run the cell again.")
     }, 900000)
-    function finish(error?: string) {
+    function finish(error?: string, usage?: unknown) {
       clearTimeout(timeout)
       signal.removeEventListener("abort", stop)
       window.removeEventListener("message", receive)
       if (error) reject(Error(error))
-      else resolve()
+      else resolve(usage)
     }
     function receive(event: MessageEvent) {
       if (event.source !== parent || event.data?.id !== id) return
       if (event.data.text) emit(event.data.text)
-      if (event.data.done) finish(event.data.error)
+      if (event.data.done) finish(event.data.error, event.data.usage)
+      else if (event.data.usage) onUsage?.(event.data.usage)
     }
     window.addEventListener("message", receive)
     signal.addEventListener("abort", stop)
@@ -138,7 +155,12 @@ function notebookReply(chat: unknown, signal: AbortSignal, emit: (value: string)
 export function packMessages(messages: Message[], instructions: string, turns = 0) {
   const system = instructions.trim()
   const valid = messages.filter(
-    (m, i) => !m.error && (m.content || m.file) && !(m.role === "user" && messages[i + 1]?.error),
+    // File tasks are one-time grants. Never include them in subsequent chat or token counts.
+    (m, i) =>
+      !m.workspaceAction &&
+      !m.error &&
+      (m.content || m.file) &&
+      !(m.role === "user" && messages[i + 1]?.error),
   )
   let start = 0
   if (turns) {
@@ -167,13 +189,24 @@ export async function complete(
   emit: (value: string, replace?: boolean) => void,
   budget: { window?: number; reply: number; turns: number },
   onReasoning: (text: string, label: string) => void,
+  onUsage?: (data: unknown) => void,
+  onToolCall?: (deltas: unknown[]) => void,
+  extra?: {
+    tools?: unknown[]
+    tool_choice?: string
+    rawMessages?: unknown[]
+    onFinishReason?: (reason: string) => void
+  },
 ) {
   const chat = {
     model: server.model,
     stream: true,
     temperature: styles[settings.style],
     max_tokens: budget.reply,
-    messages: packMessages(messages, settings.instructions, budget.turns),
+    messages: extra?.rawMessages ?? packMessages(messages, settings.instructions, budget.turns),
+    ...(Array.isArray(extra?.tools) && extra.tools.length
+      ? { tools: extra.tools, tool_choice: extra.tool_choice || "auto" }
+      : {}),
     ...(budget.window &&
       (server.managedJob || notebookModel || server.adjustableModels?.includes(server.model)) && {
         context_window: budget.window,
@@ -181,8 +214,12 @@ export async function complete(
   }
   if (notebookModel) {
     const parser = createReplyParser(emit, onReasoning)
-    await notebookReply(chat, signal, parser.push)
-    if (!signal.aborted) parser.finish()
+    const finalUsage = await notebookReply(chat, signal, parser.push, onUsage)
+    try {
+      if (!signal.aborted) parser.finish()
+    } finally {
+      if (finalUsage) onUsage?.(finalUsage)
+    }
     return
   }
   if (server.provider === "colab") {
@@ -196,11 +233,11 @@ export async function complete(
       const data = await response.json().catch(() => ({}))
       throw Error(data.error || "Colab runtime error.")
     }
-    await readReply(response, emit, onReasoning)
+    await readReply(response, emit, onReasoning, onUsage, onToolCall, extra?.onFinishReason)
     return
   }
   const response = await request("chat", server, signal, chat)
-  await readReply(response, emit, onReasoning)
+  await readReply(response, emit, onReasoning, onUsage, onToolCall, extra?.onFinishReason)
 }
 
 export function load<T>(key: string, fallback: T): T {
