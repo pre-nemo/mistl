@@ -1,0 +1,159 @@
+/* Universal Mistl CodeBlock — clean OKLCH tonal surfaces matching Mistl's EditDrawer well,
+   zero cheap outer outlines, native Mistl Button/IconButton controls, shared syntax palette. */
+
+.mistl-code {
+  margin-block: 12px;
+  border-radius: 16px;
+  background: var(--inset-surface);
+  overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.mistl-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 14px;
+  background: var(--panel);
+}
+
+.mistl-code-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--label);
+}
+
+.mistl-code-lang .file-type-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.mistl-code-lang > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mistl-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mistl-code-actions .mistl-code-wrap-btn,
+.mistl-code-actions .mistl-code-copy-btn {
+  height: 30px;
+  border-radius: 8px;
+  color: var(--secondary);
+}
+
+.mistl-code-actions .mistl-code-wrap-btn {
+  width: 30px;
+}
+
+.mistl-code-actions .mistl-code-wrap-btn svg,
+.mistl-code-actions .mistl-code-copy-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mistl-code-actions .mistl-code-copy-btn[data-copied="true"] {
+  color: var(--success);
+}
+
+.mistl-code-body {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #55595f transparent;
+}
+
+.mistl-code-body:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  border-radius: 0 0 16px 16px;
+}
+
+/* Override generic .markdown pre rules so CodeBlock controls its own spacing and scroll */
+.markdown .mistl-code-pre,
+.mistl-code-pre {
+  margin: 0;
+  padding: 14px 16px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  max-width: none;
+  font: 13px/21px ui-monospace, "Cascadia Code", Consolas, monospace;
+  tab-size: 4;
+  color: var(--text);
+  font-variant-ligatures: none;
+}
+
+.markdown .mistl-code-source,
+.mistl-code-source {
+  display: block;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  font: inherit;
+  white-space: pre;
+}
+
+.mistl-code[data-wrap="true"] .mistl-code-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Shared Mistl dark syntax palette (matches Explorer & CodeDiff tokens identically) */
+.mistl-code-source :is(.hljs-keyword, .hljs-meta, .hljs-selector-tag, .hljs-tag, .hljs-name, .hljs-link) {
+  color: var(--blue-bright);
+}
+.mistl-code-source :is(.hljs-string, .hljs-regexp, .hljs-attr, .hljs-attribute, .hljs-bullet, .hljs-addition) {
+  color: #97dec6;
+}
+.mistl-code-source :is(.hljs-title, .hljs-section, .hljs-variable, .hljs-type, .hljs-selector-class, .hljs-selector-id, .hljs-strong) {
+  color: #d2bcff;
+}
+.mistl-code-source :is(.hljs-number, .hljs-literal, .hljs-built_in, .hljs-symbol, .hljs-template-variable, .hljs-emphasis) {
+  color: #f3c696;
+}
+.mistl-code-source :is(.hljs-comment, .hljs-quote) {
+  color: #acb3bd;
+}
+.mistl-code-source :is(.hljs-operator, .hljs-punctuation) {
+  color: #b6c1d4;
+}
+.mistl-code-source .hljs-deletion {
+  color: #ff9ba0;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .mistl-code-head {
+    min-height: 44px;
+    padding: 4px 6px 4px 12px;
+  }
+  .mistl-code-actions .mistl-code-wrap-btn,
+  .mistl-code-actions .mistl-code-copy-btn {
+    min-height: 36px;
+  }
+  .mistl-code-actions .mistl-code-wrap-btn {
+    width: 36px;
+  }
+  .markdown .mistl-code-pre,
+  .mistl-code-pre {
+    padding: 12px;
+    font-size: 12.5px;
+    line-height: 20px;
+  }
+}

@@ -1,0 +1,80 @@
+/* Universal Mistl KaTeX math styles — WCAG AA dark contrast, mobile-safe horizontal scrolling,
+   minimal layout shift on streaming expressions, selectable accessible MathML output. */
+
+.mistl-math-display {
+  display: block;
+  margin-block: 12px;
+  padding: 8px 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #55595f transparent;
+  color: var(--color-popover-foreground);
+  text-align: center;
+}
+
+.mistl-math-display:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.mistl-math-display .katex-display {
+  margin: 0;
+  padding-inline: 4px;
+}
+
+.mistl-math-inline {
+  color: var(--color-popover-foreground);
+}
+
+.mistl-math-inline .katex {
+  font-size: 1.04em;
+}
+
+.mistl-math-display .katex {
+  font-size: 1.08em;
+}
+
+.mistl-math-pending {
+  margin-block: 12px;
+  padding: 10px 14px;
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--secondary);
+  font: 13px/20px ui-monospace, "Cascadia Code", Consolas, monospace;
+  overflow-x: auto;
+}
+
+.mistl-math-pending code,
+.markdown .mistl-math-pending code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  white-space: pre-wrap;
+}
+
+.markdown .mistl-math-fallback,
+.mistl-math-fallback {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.9em;
+  color: var(--label);
+  background: var(--well);
+  padding: 2px 6px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.mistl-math-loading {
+  min-height: 40px;
+  color: var(--secondary);
+}
+
+@media (max-width: 720px) {
+  .mistl-math-display .katex {
+    font-size: 1em;
+  }
+}
