@@ -31,10 +31,10 @@ export function useContextPrefs(model: string) {
   const [version, refresh] = useState(0)
   useEffect(() => {
     const update = () => refresh((n) => n + 1)
-    window.addEventListener("ember-context", update)
+    window.addEventListener("mistl-context", update)
     window.addEventListener("storage", update)
     return () => {
-      window.removeEventListener("ember-context", update)
+      window.removeEventListener("mistl-context", update)
       window.removeEventListener("storage", update)
     }
   }, [])
@@ -47,14 +47,14 @@ export function useContextPrefs(model: string) {
   function store(next: Preferences) {
     if (notebookModel || !save(key, next)) memory.set(key, next)
     else memory.delete(key)
-    window.dispatchEvent(new Event("ember-context"))
+    window.dispatchEvent(new Event("mistl-context"))
   }
   return { prefs, store }
 }
 
 export function activeContext(conn: Connection | null, local: Runtime, cloud: ColabStatus) {
   if (!conn) return
-  if (notebookModel) return (window as Window & { emberContext?: ContextInfo }).emberContext
+  if (notebookModel) return (window as Window & { mistlContext?: ContextInfo }).mistlContext
   if (conn.managedJob) {
     const source = conn.provider === "colab" ? cloud : local
     if (source.job === conn.managedJob && source.id === conn.model) return source.context

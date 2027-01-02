@@ -176,7 +176,7 @@ export function useProjects() {
       setItems(next)
     }
     function storage(event: StorageEvent) {
-      if (event.key === "ember.projects" || event.key === null) sync()
+      if (event.key === "mistl.projects" || event.key === null) sync()
     }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) sync()
@@ -203,7 +203,7 @@ export function useProjects() {
         : [project, ...old],
     )
   }
-  function rememberModel(id: string, model: SavedModel) {
+  function remmistlModel(id: string, model: SavedModel) {
     setItems((old) =>
       old.map((item) => (item.id === id && item.model === undefined ? { ...item, model } : item)),
     )
@@ -305,7 +305,7 @@ export function useProjects() {
     manage,
     show,
     replace,
-    rememberModel,
+    remmistlModel,
     remove: (id: string) => setItems((old) => old.filter((p) => p.id !== id)),
     activate,
     detach,

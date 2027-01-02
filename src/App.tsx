@@ -180,7 +180,7 @@ export default function App() {
   const [connection, setConnection] = useState<Connection | null>(() => {
     if (notebookConnection) return notebookConnection
     try {
-      const raw = sessionStorage.getItem("ember.serverConnection")
+      const raw = sessionStorage.getItem("mistl.serverConnection")
       if (!raw) return null
       const parsed = JSON.parse(raw) as Connection
       if (
@@ -210,7 +210,7 @@ export default function App() {
   const [restoredThread] = useState<Thread | undefined>(() => {
     if (notebookConnection) return undefined
     try {
-      const savedId = sessionStorage.getItem("ember.activeThread")
+      const savedId = sessionStorage.getItem("mistl.activeThread")
       if (!savedId) return undefined
       return load<Thread[]>("history", []).find((t) => t.id === savedId)
     } catch {
@@ -349,8 +349,8 @@ export default function App() {
   useEffect(() => {
     if (notebookConnection) return
     try {
-      if (!temporary && messages.length > 0) sessionStorage.setItem("ember.activeThread", id)
-      else sessionStorage.removeItem("ember.activeThread")
+      if (!temporary && messages.length > 0) sessionStorage.setItem("mistl.activeThread", id)
+      else sessionStorage.removeItem("mistl.activeThread")
     } catch {
       // ignore storage errors
     }
@@ -360,9 +360,9 @@ export default function App() {
     if (notebookConnection) return
     try {
       if (connection && connection.provider !== "colab" && !connection.managedJob && !connection.key) {
-        sessionStorage.setItem("ember.serverConnection", JSON.stringify(connection))
+        sessionStorage.setItem("mistl.serverConnection", JSON.stringify(connection))
       } else {
-        sessionStorage.removeItem("ember.serverConnection")
+        sessionStorage.removeItem("mistl.serverConnection")
       }
     } catch {
       // ignore storage errors
@@ -468,7 +468,7 @@ export default function App() {
       if (isFinal && projId && !isAgentFailure && taskSnap.state === "completed" && connectionRef.current) {
         const found = projectsRef.current.items.find((p) => p.id === projId)
         if (found && found.model === undefined) {
-          projectsRef.current.rememberModel(projId, modelPreference(connectionRef.current))
+          projectsRef.current.remmistlModel(projId, modelPreference(connectionRef.current))
         }
       }
       if (convId === currentIdRef.current) {
@@ -493,7 +493,7 @@ export default function App() {
           nextMsgs.at(-1)?.role === "assistant" &&
           !nextMsgs.at(-1)?.error
         ) {
-          projectsRef.current.rememberModel(proj.id, modelPreference(conn))
+          projectsRef.current.remmistlModel(proj.id, modelPreference(conn))
         }
         if (!isTemp) {
           setHistory((prev) => [
@@ -664,7 +664,7 @@ export default function App() {
       next.at(-1)?.role === "assistant" &&
       !next.at(-1)?.error
     )
-      projects.rememberModel(project.id, modelPreference(connection))
+      projects.remmistlModel(project.id, modelPreference(connection))
     if (!temporary)
       setHistory((prev) => [
         {

@@ -76,7 +76,7 @@ export const defaults: Settings = {
   mascot: original,
   showMascot: true,
 }
-export const notebookModel = (window as Window & { emberModel?: string }).emberModel
+export const notebookModel = (window as Window & { mistlModel?: string }).mistlModel
 export const notebookConnection: Connection | null = notebookModel
   ? { url: "notebook", key: "", models: [notebookModel], model: notebookModel, provider: "local" }
   : null
@@ -111,7 +111,7 @@ export async function discover(server: Server, signal: AbortSignal): Promise<Con
       return size ? [[m.id, size]] : []
     }),
   )
-  const adjustableModels = data.filter((m) => m?.ember_context_window === true).map((m) => m.id)
+  const adjustableModels = data.filter((m) => m?.mistl_context_window === true).map((m) => m.id)
   return { ...server, models, limits, adjustableModels, model: models[0], provider: "local" }
 }
 
@@ -243,7 +243,7 @@ export async function complete(
 export function load<T>(key: string, fallback: T): T {
   if (notebookModel) return fallback
   try {
-    return JSON.parse(localStorage.getItem("ember." + key) ?? "null") ?? fallback
+    return JSON.parse(localStorage.getItem("mistl." + key) ?? "null") ?? fallback
   } catch {
     return fallback
   }
@@ -251,7 +251,7 @@ export function load<T>(key: string, fallback: T): T {
 export function save(key: string, value: unknown) {
   if (notebookModel) return true
   try {
-    localStorage.setItem("ember." + key, JSON.stringify(value))
+    localStorage.setItem("mistl." + key, JSON.stringify(value))
     return true
   } catch {
     return false
